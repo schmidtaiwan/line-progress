@@ -1383,6 +1383,30 @@
   .sync-conflict .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .sync-conflict .btn-save { background: #c05621; border-color: #c05621; }
   .sync-conflict .btn-cloud.ghost { border-color: #c05621; color: #c05621; }
+
+  .version-update {
+    display: none;
+    position: fixed;
+    left: 50%;
+    top: 16px;
+    transform: translateX(-50%);
+    z-index: 40;
+    width: min(560px, calc(100vw - 24px));
+    background: #eef6ff;
+    border: 1px solid #2b6cb0;
+    color: #1a365d;
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    padding: 14px 16px;
+  }
+  .version-update.show { display: block; }
+  .version-update h3 { margin: 0 0 6px; font-size: 16px; }
+  .version-update p { margin: 0 0 12px; font-size: 14px; line-height: 1.5; }
+  .version-update .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .version-update .btn-reload {
+    background: #1d4f91; border-color: #1d4f91; color: #fff;
+  }
+
   .mini-bars { display: flex; gap: 4px; }
   .mini-bars i {
     display: block;
@@ -2109,13 +2133,20 @@
     <button type="button" class="btn-cloud ghost" data-sync-later>⏳ 稍後再說</button>
   </div>
 </div>
+<div class="version-update" id="versionUpdate" role="alertdialog" aria-live="assertive">
+  <h3>有更新版本</h3>
+  <p id="versionUpdateMsg">線上已有較新版次。請重新整理後再登入。</p>
+  <div class="actions">
+    <button type="button" class="btn-cloud btn-reload" data-version-reload>🔄 重新整理</button>
+  </div>
+</div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="google_config.js?v=89"></script>
 <script src="xlsx-js-style.min.js?v=36"></script>
 <script src="exceljs.min.js?v=36"></script>
 <script src="export_line_xlsx.js?v=70"></script>
 <script src="line_sheets_codec.js?v=71"></script>
-<script src="line_google_sync.js?v=104"></script>
+<script src="line_google_sync.js?v=105"></script>
 <script>
 const BASE = JSON.parse(document.getElementById("payload").textContent);
 let STORE_KEY = "vivo_r01_line_dashboard_" + (BASE.source || "default");
@@ -2130,7 +2161,7 @@ try {
   const gm = localStorage.getItem("vivo_line_gantt_mode");
   if (gm === "day" || gm === "scale") { /* applied after state init */ window.__INIT_GANTT_MODE = gm; }
 } catch (e) {}
-const state = { tab: "weekly", seg: "全部", q: "", eq: 0, stage: 0, onlyHigh: false, itemsExpand: false, itemsSettingsOpen: false, stageRecordOpen: null, dirty: false, mapDir: "ltr", openRemark: null, openDates: null, syncConflict: false, syncCheckBusy: false, lastSyncedFp: "", mobile: false, dateClipboard: "", dateCtxTarget: null, eqClipboard: null, eqCtxTarget: null, projectClipboard: null, projCtxTarget: null, stageRecCtx: null, openHierRemark: null, weeklyPanel: "gantt", ganttMode: "scale", reportPeriod: "today", reportCustomFrom: "", reportCustomTo: "", projects: [], project: null, projectsError: "", projectsLoading: false, overviewSnapshots: [], overviewLoading: false, cloudAccount: "", projectLoadGen: 0, bootLoading: false, bootLoadPhase: "", bootLoadStartedAt: 0, bootLoadTimer: null, projDragId: "", projDragMoved: false };
+const state = { tab: "weekly", seg: "全部", q: "", eq: 0, stage: 0, onlyHigh: false, itemsExpand: false, itemsSettingsOpen: false, stageRecordOpen: null, dirty: false, mapDir: "ltr", openRemark: null, openDates: null, syncConflict: false, syncCheckBusy: false, lastSyncedFp: "", mobile: false, dateClipboard: "", dateCtxTarget: null, eqClipboard: null, eqCtxTarget: null, projectClipboard: null, projCtxTarget: null, stageRecCtx: null, openHierRemark: null, weeklyPanel: "gantt", ganttMode: "scale", reportPeriod: "today", reportCustomFrom: "", reportCustomTo: "", projects: [], project: null, projectsError: "", projectsLoading: false, overviewSnapshots: [], overviewLoading: false, cloudAccount: "", projectLoadGen: 0, bootLoading: false, bootLoadPhase: "", bootLoadStartedAt: 0, bootLoadTimer: null, projDragId: "", projDragMoved: false, versionStale: false, remoteBuild: 0 };
 // normalizeStructure 定義於下方；啟動時於首次 render 前再呼叫一次
 let cloudWatchTimer = null;
 const CLOUD_WATCH_MS = 60000;
@@ -2141,8 +2172,8 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 125;
-const PAGE_DATE = "2026-11-06";
+const PAGE_BUILD = 126;
+const PAGE_DATE = "2026-11-14";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
 if (window.__INIT_GANTT_MODE) { state.ganttMode = window.__INIT_GANTT_MODE; delete window.__INIT_GANTT_MODE; }
 const STAGE_REC_KINDS = ["重要事項", "共同事項", "會議記錄"];
@@ -3900,6 +3931,88 @@ function hideSyncConflict() {
   if (el) el.classList.remove("show");
   state.syncConflict = false;
 }
+
+const VERSION_CHECK_MS = 60000;
+let versionCheckTimer = null;
+let versionCheckBusy = false;
+
+function hardReloadForUpdate() {
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set("_r", String(Date.now()));
+    location.replace(u.toString());
+  } catch (e) {
+    location.reload();
+  }
+}
+
+function showVersionUpdate(remoteBuild, remoteDate) {
+  const el = document.getElementById("versionUpdate");
+  const p = document.getElementById("versionUpdateMsg");
+  const remoteLabel = remoteDate
+    ? (remoteBuild + " (" + remoteDate + ")")
+    : String(remoteBuild);
+  if (p) {
+    p.textContent = "目前頁面為版次 " + PAGE_VERSION + "，線上已是版次 " + remoteLabel + "。請重新整理後再登入。";
+  }
+  if (el) el.classList.add("show");
+  state.versionStale = true;
+  state.remoteBuild = Number(remoteBuild) || 0;
+}
+
+function hideVersionUpdate() {
+  const el = document.getElementById("versionUpdate");
+  if (el) el.classList.remove("show");
+  state.versionStale = false;
+}
+
+async function fetchRemotePageMeta() {
+  const url = new URL("index.html", location.href);
+  url.searchParams.set("_vcheck", String(Date.now()));
+  const res = await fetch(url.toString(), { cache: "no-store" });
+  if (!res.ok) return null;
+  const text = await res.text();
+  const bm = text.match(/const\s+PAGE_BUILD\s*=\s*(\d+)\s*;/);
+  if (!bm) return null;
+  const dm = text.match(/const\s+PAGE_DATE\s*=\s*"([^"]+)"\s*;/);
+  return {
+    build: Number(bm[1]),
+    date: dm ? dm[1] : ""
+  };
+}
+
+async function checkPageVersion(opts) {
+  opts = opts || {};
+  if (versionCheckBusy) return state.versionStale;
+  if (location.protocol === "file:") return false;
+  versionCheckBusy = true;
+  try {
+    const remote = await fetchRemotePageMeta();
+    if (!remote || !Number.isFinite(remote.build)) return state.versionStale;
+    if (remote.build > PAGE_BUILD) {
+      showVersionUpdate(remote.build, remote.date);
+      if (opts.toast) toast("有更新版本，請重新整理後再登入");
+      return true;
+    }
+    if (remote.build <= PAGE_BUILD && state.versionStale) hideVersionUpdate();
+    return false;
+  } catch (e) {
+    console.warn(e);
+    return state.versionStale;
+  } finally {
+    versionCheckBusy = false;
+  }
+}
+
+function startVersionWatch() {
+  if (versionCheckTimer) clearInterval(versionCheckTimer);
+  checkPageVersion();
+  versionCheckTimer = setInterval(function () {
+    if (document.hidden) return;
+    checkPageVersion();
+  }, VERSION_CHECK_MS);
+}
+
 function stopCloudWatch() {
   if (cloudWatchTimer) {
     clearInterval(cloudWatchTimer);
@@ -8815,6 +8928,10 @@ function patchItemField(itemIdx, field, raw) {
 let cloudLoginBusy = false;
 async function cloudLogin() {
   if (cloudLoginBusy) return;
+  if (await checkPageVersion({ toast: true })) {
+    toast("有更新版本，請重新整理後再登入");
+    return;
+  }
   cloudLoginBusy = true;
   try {
     startBootLoadUI("正在開啟 Google 登入…");
@@ -9126,6 +9243,7 @@ document.body.addEventListener("click", ev => {
   if (ev.target.closest("[data-sync-save]")) { cloudPush(); return; }
   if (ev.target.closest("[data-sync-reload]")) { cloudPull(); return; }
   if (ev.target.closest("[data-sync-later]")) { hideSyncConflict(); return; }
+  if (ev.target.closest("[data-version-reload]")) { hardReloadForUpdate(); return; }
   if (ev.target.closest("[data-cloud-login]")) { cloudLogin(); return; }
   if (ev.target.closest("[data-cloud-pull]")) { cloudPull(); return; }
   if (ev.target.closest("[data-sheets-reload]")) {
@@ -10512,6 +10630,12 @@ window.addEventListener("orientationchange", function () {
     if (applyMobileClass()) render();
   }, 250);
 });
+
+startVersionWatch();
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden) checkPageVersion();
+});
+
 if (window.LineOneDrive) {
   LineOneDrive.ensureInit().then(() => {
     LineOneDrive.startPresence(function () { updateCloudBar(); });
