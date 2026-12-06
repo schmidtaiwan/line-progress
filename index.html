@@ -4,13 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="專案管家">
+<meta name="theme-color" content="#16324a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>專案管家</title>
 <script>
 (function () {
   try {
+    var ua = navigator.userAgent || "";
+    var phone = /Android|iPhone|iPad|iPod/i.test(ua);
+    var shortSide = 9999;
+    try { shortSide = Math.min(screen.width || 9999, screen.height || 9999); } catch (e1) {}
     var mobile = false;
-    if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) mobile = true;
-    else if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "")) mobile = true;
+    if (phone && shortSide <= 560) mobile = true;
+    else if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) mobile = true;
     if (mobile) {
       document.documentElement.classList.add("is-mobile");
       document.addEventListener("DOMContentLoaded", function () {
@@ -2001,6 +2010,143 @@
     width: 100%; flex: 1; min-height: 68vh; border: 1px solid var(--line);
     border-radius: 12px; background: #fff;
   }
+
+  /* 手機（含小米 17T 直向／橫向）：以短邊判斷，不靠視窗寬度 */
+  html.is-mobile {
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  html.is-mobile body {
+    overflow-x: hidden;
+    font-size: 16px;
+  }
+  html.is-mobile .app-shell {
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+  html.is-mobile .project-rail {
+    width: 100%;
+    max-height: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  html.is-mobile .project-rail .rail-hint { display: none; }
+  html.is-mobile .project-rail .proj-list {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+    padding-bottom: 2px;
+  }
+  html.is-mobile .project-rail .proj-btn {
+    width: auto;
+    min-width: 0;
+    min-height: 44px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  html.is-mobile .project-rail .rail-actions,
+  html.is-mobile .project-rail .rail-actions-row,
+  html.is-mobile .project-rail .rail-cloud {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  html.is-mobile header.top {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    padding: calc(8px + var(--safe-t)) 12px 0;
+  }
+  html.is-mobile header.top h1 { font-size: 18px; line-height: 1.3; }
+  html.is-mobile header.top p { font-size: 13px; margin: 4px 0 8px; }
+  html.is-mobile header.top .page-ver { display: none; }
+  html.is-mobile header.top .top-right { gap: 4px; }
+  html.is-mobile nav.tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    margin: 0;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 2px;
+    background: #0f2436;
+    padding: 4px 4px calc(4px + var(--safe-b));
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.18);
+  }
+  html.is-mobile nav.tabs button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 48px;
+    padding: 6px 2px;
+    font-size: 13px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #c5d4e0;
+  }
+  html.is-mobile nav.tabs button.active {
+    background: #fff;
+    color: #16324a;
+  }
+  html.is-mobile .tab-full { display: none !important; }
+  html.is-mobile .tab-short { display: inline !important; }
+  html.is-mobile body.locked nav.tabs { display: none !important; }
+  html.is-mobile main {
+    padding: 10px 10px calc(84px + var(--safe-b));
+  }
+  html.is-mobile body.locked main { padding-bottom: 16px; }
+  html.is-mobile .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+  html.is-mobile .desktop-table { display: none !important; }
+  html.is-mobile .m-eq-cards,
+  html.is-mobile .m-item-cards,
+  html.is-mobile .m-only { display: block !important; }
+  html.is-mobile .m-eq-scroll.m-only { display: flex !important; }
+  html.is-mobile .d-only { display: none !important; }
+  html.is-mobile .split .eq-list { display: none; }
+  html.is-mobile .gantt-wrap { max-width: 100%; }
+  html.is-mobile .gantt-scroll { max-width: 100%; }
+  html.is-mobile .gantt-head { flex-wrap: wrap; gap: 8px; }
+  html.is-mobile .gantt-head h2 { font-size: 17px; }
+  html.is-mobile .gantt-legend { font-size: 12px !important; }
+  html.is-mobile .login-gate { margin: 12px 0; }
+  html.is-mobile .login-gate .btn-cloud { min-height: 48px; }
+  html.is-mobile .install-app {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: calc(64px + var(--safe-b));
+    z-index: 60;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    background: #16324a;
+    color: #fff;
+    border-radius: 14px;
+    padding: 10px 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  html.is-mobile .install-app[hidden] { display: none !important; }
+  html.is-mobile .install-app span { flex: 1 1 160px; }
+  html.is-mobile .install-app button {
+    border: 0;
+    border-radius: 10px;
+    min-height: 40px;
+    padding: 8px 12px;
+    font: inherit;
+    font-weight: 700;
+  }
+  html.is-mobile .install-app [data-install-app] { background: #fff; color: #16324a; }
+  html.is-mobile .install-app [data-install-dismiss] { background: transparent; color: #c5d4e0; }
+  html.is-mobile body.locked .install-app { bottom: calc(12px + var(--safe-b)); }
+
 </style>
 </head>
 <body>
@@ -2082,6 +2228,11 @@
       <button type="button" class="primary" data-np-ok id="npOk">建立</button>
     </div>
   </div>
+</div>
+<div class="install-app" id="installApp" hidden>
+  <span>加到主畫面，之後可用捷徑開啟專案管家</span>
+  <button type="button" data-install-app>安裝捷徑</button>
+  <button type="button" data-install-dismiss>以後再說</button>
 </div>
 <div class="toast" id="toast"></div>
 <div class="hist-mask" id="historyModal" role="dialog" aria-modal="true" aria-label="雲端歷史">
@@ -2172,7 +2323,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 127;
+const PAGE_BUILD = 128;
 const PAGE_DATE = "2026-12-06";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -2608,7 +2759,60 @@ function applyMobileClass() {
   state.mobile = next;
   document.documentElement.classList.toggle("is-mobile", next);
   document.body.classList.toggle("is-mobile", next);
+  if (typeof showInstallBar === "function") showInstallBar();
   return changed;
+}
+
+
+function isInstalledApp() {
+  try {
+    if (window.matchMedia("(display-mode: standalone)").matches) return true;
+    if (window.navigator.standalone) return true;
+  } catch (e) {}
+  return false;
+}
+function showInstallBar() {
+  const el = document.getElementById("installApp");
+  if (!el) return;
+  let dismissed = false;
+  try { dismissed = localStorage.getItem("line_install_dismiss") === "1"; } catch (e) {}
+  el.hidden = !state.mobile || isInstalledApp() || dismissed;
+}
+window.addEventListener("beforeinstallprompt", function (e) {
+  e.preventDefault();
+  window.__deferredInstall = e;
+  try { localStorage.removeItem("line_install_dismiss"); } catch (err) {}
+  if (typeof showInstallBar === "function") showInstallBar();
+});
+window.addEventListener("appinstalled", function () {
+  window.__deferredInstall = null;
+  const el = document.getElementById("installApp");
+  if (el) el.hidden = true;
+  if (typeof toast === "function") toast("已加到主畫面");
+});
+function setupInstallShortcut() {
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    navigator.serviceWorker.register("./sw.js").catch(function (e) { console.warn(e); });
+  }
+  showInstallBar();
+}
+async function installShortcut() {
+  const ev = window.__deferredInstall;
+  if (ev) {
+    ev.prompt();
+    try {
+      const choice = await ev.userChoice;
+      window.__deferredInstall = null;
+      if (choice && choice.outcome === "accepted") {
+        const el = document.getElementById("installApp");
+        if (el) el.hidden = true;
+      }
+    } catch (e) {
+      console.warn(e);
+    }
+    return;
+  }
+  toast("請點瀏覽器右上角選單，再選「加到主畫面」或「安裝應用程式」");
 }
 
 function clone(v) { return JSON.parse(JSON.stringify(v)); }
@@ -9246,6 +9450,13 @@ document.body.addEventListener("click", ev => {
   if (ev.target.closest("[data-sync-save]")) { cloudPush(); return; }
   if (ev.target.closest("[data-sync-reload]")) { cloudPull(); return; }
   if (ev.target.closest("[data-sync-later]")) { hideSyncConflict(); return; }
+  if (ev.target.closest("[data-install-app]")) { installShortcut(); return; }
+  if (ev.target.closest("[data-install-dismiss]")) {
+    try { localStorage.setItem("line_install_dismiss", "1"); } catch (e) {}
+    const bar = document.getElementById("installApp");
+    if (bar) bar.hidden = true;
+    return;
+  }
   if (ev.target.closest("[data-version-reload]")) { hardReloadForUpdate(); return; }
   if (ev.target.closest("[data-cloud-login]")) { cloudLogin(); return; }
   if (ev.target.closest("[data-cloud-pull]")) { cloudPull(); return; }
@@ -10635,6 +10846,7 @@ window.addEventListener("orientationchange", function () {
 });
 
 startVersionWatch();
+setupInstallShortcut();
 document.addEventListener("visibilitychange", function () {
   if (!document.hidden) checkPageVersion();
 });
