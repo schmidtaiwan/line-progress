@@ -423,7 +423,7 @@
     var today = new Date();
     var dateStr = today.getFullYear() + "/" + String(today.getMonth() + 1).padStart(2, "0") + "/" + String(today.getDate()).padStart(2, "0");
     var left = [];
-    left.push(["左側文字｜右側甘特簡表｜匯出自 Jason追蹤表"]);
+    left.push(["左側文字｜右側甘特簡表｜匯出自 專案管家"]);
     left.push([]);
     left.push(["林廠長您好，本周周報重點如下："]);
     left.push([]);
@@ -662,7 +662,7 @@
    */
   function exportFourSheets(DATA, filename) {
     if (typeof XLSX === "undefined") throw new Error("缺少 XLSX 函式庫");
-    var name = filename || ("Jason追蹤表_" + Date.now() + ".xlsx");
+    var name = filename || ("專案管家_" + Date.now() + ".xlsx");
     var track = buildTrack(DATA);
     var weekly = buildWeekly(DATA);
     var outlook = buildOutlook(DATA);
@@ -670,7 +670,7 @@
 
     if (typeof ExcelJS !== "undefined") {
       var book = new ExcelJS.Workbook();
-      book.creator = "Jason追蹤表";
+      book.creator = "專案管家";
       book.created = new Date();
       xlsxSheetToExcelJs(book, TRACK, track);
       xlsxSheetToExcelJs(book, WEEKLY, weekly);

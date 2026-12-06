@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Jason追蹤表</title>
+<title>專案管家</title>
 <script>
 (function () {
   try {
@@ -2144,7 +2144,7 @@
 <script src="google_config.js?v=89"></script>
 <script src="xlsx-js-style.min.js?v=36"></script>
 <script src="exceljs.min.js?v=36"></script>
-<script src="export_line_xlsx.js?v=70"></script>
+<script src="export_line_xlsx.js?v=71"></script>
 <script src="line_sheets_codec.js?v=71"></script>
 <script src="line_google_sync.js?v=105"></script>
 <script>
@@ -2172,8 +2172,9 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 126;
-const PAGE_DATE = "2026-11-14";
+const PAGE_BUILD = 127;
+const PAGE_DATE = "2026-12-06";
+const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
 if (window.__INIT_GANTT_MODE) { state.ganttMode = window.__INIT_GANTT_MODE; delete window.__INIT_GANTT_MODE; }
 const STAGE_REC_KINDS = ["重要事項", "共同事項", "會議記錄"];
@@ -4710,6 +4711,7 @@ function stopBootLoadUI() {
 }
 
 function prepareLockedShell() {
+  document.title = APP_NAME;
   document.body.classList.add("locked");
   document.getElementById("title").textContent = "";
   const topProg = document.getElementById("topStageProgress");
@@ -7248,6 +7250,7 @@ function render() {
     if (state.tab !== "weekly") state.tab = "weekly";
   }
   refreshSubtitleFromStages();
+  document.title = APP_NAME;
   document.getElementById("title").textContent = DATA.title;
   document.getElementById("subtitle").textContent = DATA.subtitle;
   updateTopStageProgress();
@@ -8549,7 +8552,7 @@ async function exportLocalExcel() {
       return;
     }
     toast("正在匯出 Excel…");
-    await Promise.resolve(exportLineFourSheets(DATA, "Jason追蹤表_" + exportStamp() + ".xlsx"));
+    await Promise.resolve(exportLineFourSheets(DATA, APP_NAME + "_" + exportStamp() + ".xlsx"));
     toast("已匯出彩色 Excel（四工作表）到本機");
   } catch (e) {
     console.error(e);
@@ -8662,7 +8665,7 @@ async function handleImportXlsxFile(file) {
 
 function exportLocalPdf() {
   const rows = flattenExportRows();
-  const title = (DATA && DATA.title) || "Jason追蹤表";
+  const title = (DATA && DATA.title) || APP_NAME;
   const bodyRows = rows.map(r => `<tr>
     <td>${escapeHtml(r.idx)}</td><td>${escapeHtml(r.seg)}</td><td>${escapeHtml(r.eqName)}</td>
     <td>${escapeHtml(r.stage)}</td><td>${escapeHtml(r.item)}</td><td>${escapeHtml(r.pct)}</td>
