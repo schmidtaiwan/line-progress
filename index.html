@@ -2421,7 +2421,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 137;
+const PAGE_BUILD = 138;
 const PAGE_DATE = "2026-12-09";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -7786,6 +7786,16 @@ function maybeShowMobileEntry() {
   document.body.classList.add("mobile-entry-open");
 }
 
+function switchIssueProject(id) {
+  const proj = (state.projects || []).find(p => p && p.id === id);
+  if (!proj || (state.project && state.project.id === proj.id)) return;
+  state.tab = "issues";
+  activateProject(proj, { skipConfirm: true, fromCloud: true }).then(function () {
+    state.tab = "issues";
+    render();
+  });
+}
+
 async function chooseMobileEntry(mode) {
   hideMobileEntry();
   if (mode !== "issues") {
@@ -7872,10 +7882,18 @@ function renderIssues() {
     </article>`;
   }).join("");
   const phoneRecord = isMobileView();
+  const projOpts = (state.projects || []).filter(p => p && p.id !== PROJECTS_OVERVIEW_ID).map(p => {
+    const sel = state.project && state.project.id === p.id ? " selected" : "";
+    return `<option value="${escapeAttr(p.id)}"${sel}>${escapeHtml(p.name || "")}</option>`;
+  }).join("");
   host.innerHTML = `${phoneRecord ? "" : cloudBarHtml()}
     <form class="issue-form" data-issue-form>
       ${phoneRecord ? `<button type="button" class="btn-photo" data-mobile-back-project>回專案</button>` : ""}
       <h2 class="section-title" style="margin-top:0">新增問題記錄</h2>
+      ${phoneRecord ? `<label for="issueProject">專案</label>
+      <select id="issueProject" data-issue-project>
+        ${projOpts || `<option value="">尚無專案</option>`}
+      </select>` : ""}
       <label for="issueEq">設備</label>
       <select id="issueEq" data-issue-eq>
         <option value="">不指定設備</option>
@@ -11345,6 +11363,10 @@ document.body.addEventListener("change", async (ev) => {
 document.body.addEventListener("change", ev => {
 
   const el = ev.target;
+  if (el.matches("[data-issue-project]")) {
+    switchIssueProject(el.value || "");
+    return;
+  }
   if (el.matches("[data-issue-eq]")) {
     state.issueEq = el.value || "";
     return;
