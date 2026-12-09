@@ -2323,7 +2323,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 129;
+const PAGE_BUILD = 130;
 const PAGE_DATE = "2026-12-09";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -2860,7 +2860,8 @@ function cloudPayload() {
     stages: DATA.stages,
     segOrder: DATA.segOrder,
     stageRecords: Array.isArray(DATA.stageRecords) ? DATA.stageRecords : [],
-    nodes: Array.isArray(DATA.nodes) ? DATA.nodes : []
+    nodes: Array.isArray(DATA.nodes) ? DATA.nodes : [],
+    eqItemSet: DATA.eqItemSet || ""
   };
 }
 
@@ -2944,6 +2945,7 @@ function applyProjectPayload(saved) {
   if (Array.isArray(saved.segOrder)) DATA.segOrder = clone(saved.segOrder);
   if (Array.isArray(saved.stageRecords)) DATA.stageRecords = clone(saved.stageRecords);
   else if (!Array.isArray(DATA.stageRecords)) DATA.stageRecords = [];
+  DATA.eqItemSet = saved.eqItemSet || "";
   if (saved.title) DATA.title = saved.title;
   if (saved.subtitle) DATA.subtitle = saved.subtitle;
   // 一律覆寫來源，避免空白專案殘留上一案（如 VIVO xlsx）字串
@@ -2953,6 +2955,8 @@ function applyProjectPayload(saved) {
 
   if (DATA.equipment.length) {
     normalizeStructure();
+    state.pendingItemTemplateUpload = false;
+    if (applyStandardEquipmentItems(DATA)) state.pendingItemTemplateUpload = true;
     const hasMapped = (DATA.nodes || []).some(n => n && (n.kind === "unit" || (n.kind === "task" && n.stageKey)));
     if (!hasMapped) DATA.nodes = equipmentToNodes(DATA);
     else annotateNodeKinds(DATA.nodes);
@@ -3926,6 +3930,15 @@ async function activateProject(proj, opts) {
           state.dirty = false;
           saveLocal("已匯入 PDF 層級進度到「" + proj.name + "」", { clearDirty: true });
           rememberSyncedFingerprint();
+        } else if (state.pendingItemTemplateUpload) {
+          state.pendingItemTemplateUpload = false;
+          syncTitleToProject(proj);
+          await LineOneDrive.uploadJson(cloudPayload());
+          if (loadGen !== state.projectLoadGen) return;
+          state.dirty = false;
+          saveLocal("已將所有設備改為 5 項測試", { clearDirty: true });
+          rememberSyncedFingerprint();
+          render();
         } else {
           syncTitleToProject(proj);
           state.dirty = false;
@@ -4316,6 +4329,57 @@ function defaultItemOwner(eq) {
   return o && o !== "-" ? o : "";
 }
 
+const STD_EQ_ITEM_NAMES = [
+  "設備單動測試",
+  "設備自動測試",
+  "ATS(MAZU+)測試",
+  "小車對位測試",
+  "整機測試"
+];
+const STD_EQ_ITEM_SET = "tests5-v1";
+
+function itemNameKey(name) {
+  return String(name || "").replace(/\s+/g, "").toLowerCase();
+}
+
+function matchStandardItem(pool, name) {
+  const key = itemNameKey(name);
+  return (pool || []).find(it => {
+    const k = itemNameKey(it && it.item);
+    if (!k) return false;
+    if (k === key) return true;
+    if (key.indexOf("ats") >= 0 && k.indexOf("ats") >= 0) return true;
+    return false;
+  });
+}
+
+/** 每個設備、每個階段的細項改成這 5 項。同名（含 ATS）保留完成率與記錄。只跑一次。 */
+function applyStandardEquipmentItems(data) {
+  const d = data || DATA;
+  if (!Array.isArray(d.equipment) || !d.equipment.length) return false;
+  if (d.eqItemSet === STD_EQ_ITEM_SET) return false;
+  d.equipment.forEach(eq => {
+    if (!eq || !Array.isArray(eq.stages)) return;
+    eq.stages.forEach(st => {
+      if (!st) return;
+      const pool = Array.isArray(st.items) ? st.items : [];
+      const due = (pool.find(it => it && it.due) || {}).due || st.due || "";
+      st.items = STD_EQ_ITEM_NAMES.map(name => {
+        const hit = matchStandardItem(pool, name);
+        if (hit) {
+          const copy = clone(hit);
+          copy.item = name;
+          return copy;
+        }
+        return newTodoItem(eq, { item: name, due: due });
+      });
+    });
+  });
+  d.eqItemSet = STD_EQ_ITEM_SET;
+  if (d === DATA) DATA.eqItemSet = STD_EQ_ITEM_SET;
+  return true;
+}
+
 function newTodoItem(eq, overrides) {
   const o = overrides || {};
   const owner = Object.prototype.hasOwnProperty.call(o, "owner")
@@ -4339,7 +4403,7 @@ function newTodoItem(eq, overrides) {
 function blankStageBlock(due) {
   return {
     due: due || "",
-    items: [newTodoItem(null, { item: "01. 新項目", due: due || "", owner: "" })]
+    items: STD_EQ_ITEM_NAMES.map(name => newTodoItem(null, { item: name, due: due || "", owner: "" }))
   };
 }
 
@@ -4787,7 +4851,7 @@ function restoreAccidentalDeletes() {
       addedEq += 1;
     }
   });
-  const baseEq = BASE.equipment.find(e => e.name === "送板機");
+  const baseEq = DATA.eqItemSet === STD_EQ_ITEM_SET ? null : BASE.equipment.find(e => e.name === "送板機");
   const curEq = DATA.equipment.find(e => e.name === "送板機");
   if (baseEq && curEq && baseEq.stages && baseEq.stages[0] && curEq.stages && curEq.stages[0]) {
     const need = (baseEq.stages[0].items || []).slice(0, 4);
@@ -4804,6 +4868,7 @@ function restoreAccidentalDeletes() {
       addedItems = missing.length;
     }
   }
+  applyStandardEquipmentItems(DATA);
   return { addedEq, addedItems };
 }
 function applyCloudAndRestore(saved) {
