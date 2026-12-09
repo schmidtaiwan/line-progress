@@ -757,6 +757,14 @@
     margin-top: 4px; font-size: 11px; color: #1d4f91; font-weight: 600;
   }
   .items-stage-off { color: var(--muted); font-size: 12px; }
+  .eq-issue-cell { min-width: 220px; width: 240px; vertical-align: top; background: #fff; }
+  .eq-issue-item { margin-top: 8px; }
+  .eq-issue-when { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .eq-issue-cell textarea {
+    width: 100%; box-sizing: border-box; min-height: 52px; font: inherit; font-size: 13px;
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; resize: vertical; background: #fff;
+  }
+  .eq-issue-cell .btn-del { margin-top: 4px; }
   .items-expand-row > td {
     background: #f7fafc; padding: 12px 10px 16px; border-top: none;
   }
@@ -2350,7 +2358,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 133;
+const PAGE_BUILD = 134;
 const PAGE_DATE = "2026-12-09";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -4642,6 +4650,7 @@ function buildStageRecordsMatrixRows(colN) {
       <div class="stage-rec-label">總記錄</div>
       <div class="stage-rec-sub">各階段重要事項／共同事項／會議記錄（點階段欄展開）</div>
     </td>
+    <td></td>
     ${cells}
     <td></td>
     <td></td>
@@ -7393,6 +7402,72 @@ function itemsInlineSettingsHtml() {
   </div>`;
 }
 
+function issuesForEquipment(eq) {
+  const key = issueEqKey(eq);
+  if (!key) return [];
+  return ensureIssueRecords().filter(r => r.eqKey === key);
+}
+
+function persistIssueCloud() {
+  const projectId = state.project && state.project.id;
+  issueCloudChain = issueCloudChain.then(function () {
+    if ((state.project && state.project.id) !== projectId) return;
+    if (!window.LineOneDrive || !isCloudLoggedIn()) return;
+    return LineOneDrive.uploadJson(cloudPayload());
+  }).then(function () {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(cloudPayload())); } catch (e) {}
+    state.dirty = false;
+    updateCloudBar();
+  }).catch(function (e) {
+    toast("雲端儲存失敗：" + ((e && e.message) || e));
+  });
+}
+
+function issueMatrixCellHtml(eq, ei) {
+  const list = issuesForEquipment(eq).slice().reverse();
+  const lines = list.map(rec => {
+    const when = formatTaiwanDateTime(rec.at) || "";
+    const photos = Array.isArray(rec.photos) ? rec.photos.length : 0;
+    return `<div class="eq-issue-item">
+      <div class="eq-issue-when">${escapeHtml(when)}${photos ? "　" + photos + " 張照片" : ""}</div>
+      <textarea data-issue-row-text="${escapeAttr(rec.id)}" rows="2">${escapeHtml(rec.text || "")}</textarea>
+      <button type="button" class="btn-del" data-issue-row-del="${escapeAttr(rec.id)}">刪除</button>
+    </div>`;
+  }).join("");
+  return `<td class="eq-issue-cell">
+    <button type="button" class="btn-photo" data-issue-row-add="${ei}">＋ 問題</button>
+    ${lines || `<div class="note">尚無</div>`}
+  </td>`;
+}
+
+function addIssueForEquipment(ei) {
+  const eq = DATA.equipment[ei];
+  if (!eq) return;
+  if (!window.LineOneDrive || !isCloudLoggedIn()) {
+    toast("請先登入 Google");
+    return;
+  }
+  const rec = {
+    id: "iss_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    at: new Date().toISOString(),
+    eqKey: issueEqKey(eq),
+    eqLabel: issueEqLabel(eq),
+    text: "",
+    photos: []
+  };
+  ensureIssueRecords().push(rec);
+  state.issueFocusId = rec.id;
+  saveLocal("");
+  renderItems();
+  persistIssueCloud();
+  setTimeout(function () {
+    const ta = document.querySelector('[data-issue-row-text="' + rec.id + '"]');
+    if (ta) {
+      try { ta.focus(); } catch (e) {}
+    }
+  }, 30);
+}
+
 function renderItems() {
   stopStageVoice();
   const scrollSave = state._eqListScroll || captureEqListScroll();
@@ -7400,7 +7475,7 @@ function renderItems() {
   const list = visibleEq();
   if (!list.length) {
     const stageCountEmpty = (DATA.stages || []).length;
-    const colNEmpty = 5 + stageCountEmpty;
+    const colNEmpty = 6 + stageCountEmpty;
     const stageHeadsEmpty = overviewStageHeadHtml();
     const stageRecEmpty = buildStageRecordsMatrixRows(colNEmpty);
     document.getElementById("items").innerHTML = `
@@ -7411,7 +7486,7 @@ function renderItems() {
     ${itemsInlineSettingsHtml()}
       <p class="note">沒有符合的設備；仍可在「總記錄」登記各階段重要／共同／會議事項。上方可直接維護製程段／階段／設備／時程。</p>
       <div class="scroll"><table class="ov-eq-table items-matrix">
-        <thead><tr><th>項次</th><th>製程段</th><th>設備名稱</th>${stageHeadsEmpty}<th>整體</th><th>延誤數</th></tr></thead>
+        <thead><tr><th>項次</th><th>製程段</th><th>設備名稱</th><th>問題記錄</th>${stageHeadsEmpty}<th>整體</th><th>延誤數</th></tr></thead>
         <tbody>${stageRecEmpty}<tr><td colspan="${colNEmpty}">沒有符合的設備</td></tr></tbody>
       </table></div>`;
     return;
@@ -7422,7 +7497,7 @@ function renderItems() {
   }
   const stageHeads = overviewStageHeadHtml();
   const stageCount = (DATA.stages || []).length;
-  const colN = 5 + stageCount;
+  const colN = 6 + stageCount;
   const rows = list.map(eq => {
     const ei = DATA.equipment.indexOf(eq);
     const cells = (eq.stages || []).map((st, si) => {
@@ -7443,6 +7518,7 @@ function renderItems() {
       <td>${escapeHtml(eq.idx || "")}</td>
       <td>${tag(eq.seg)}</td>
       <td>${escapeHtml(eq.name || "")}</td>
+      ${issueMatrixCellHtml(eq, ei)}
       ${cells}
       <td class="pct ${pctClass(overall)}">${pctText(overall)}</td>
       <td>${delayCount(eq)}</td>
@@ -7466,9 +7542,9 @@ function renderItems() {
       <h2 class="section-title">工作項目清單（總表展開）</h2>
     </div>
     ${itemsInlineSettingsHtml()}
-    <p class="note">上方可直接設定製程段／階段／設備／時程。表頭下「總記錄」可展開各階段重要事項／共同事項／會議記錄。點各設備階段儲存格可展開細項；再點一次可收合。階段欄「未設定」可點進去補時程。</p>
+    <p class="note">上方可直接設定製程段／階段／設備／時程。設備名稱旁可看、改這一台的問題記錄。表頭下「總記錄」可展開各階段重要事項／共同事項／會議記錄。點各設備階段儲存格可展開細項；再點一次可收合。階段欄「未設定」可點進去補時程。</p>
     <div class="scroll"><table class="ov-eq-table items-matrix">
-      <thead><tr><th>項次</th><th>製程段</th><th>設備名稱</th>${stageHeads}<th>整體</th><th>延誤數</th></tr></thead>
+      <thead><tr><th>項次</th><th>製程段</th><th>設備名稱</th><th>問題記錄</th>${stageHeads}<th>整體</th><th>延誤數</th></tr></thead>
       <tbody>${stageRecRows}${rows || `<tr><td colspan="${colN}">沒有符合的設備</td></tr>`}</tbody>
     </table></div>`;
   pinEqListScroll(scrollSave);
@@ -9877,6 +9953,25 @@ document.body.addEventListener("click", ev => {
     if (input) input.click();
     return;
   }
+  const issueRowAdd = ev.target.closest("[data-issue-row-add]");
+  if (issueRowAdd) {
+    addIssueForEquipment(Number(issueRowAdd.dataset.issueRowAdd));
+    return;
+  }
+  const issueRowDel = ev.target.closest("[data-issue-row-del]");
+  if (issueRowDel) {
+    const id = issueRowDel.dataset.issueRowDel;
+    if (!confirm("刪除這筆問題記錄？")) return;
+    const removed = ensureIssueRecords().find(r => r.id === id);
+    if (removed && Array.isArray(removed.localPhotos)) {
+      removed.localPhotos.forEach(url => { try { URL.revokeObjectURL(url); } catch (e) {} });
+    }
+    DATA.issueRecords = ensureIssueRecords().filter(r => r.id !== id);
+    saveLocal("");
+    renderItems();
+    persistIssueCloud();
+    return;
+  }
   if (ev.target.closest("[data-issue-save]")) {
     saveIssueRecord();
     return;
@@ -11120,6 +11215,15 @@ document.body.addEventListener("change", ev => {
   const el = ev.target;
   if (el.matches("[data-issue-eq]")) {
     state.issueEq = el.value || "";
+    return;
+  }
+  if (el.matches("[data-issue-row-text]")) {
+    const rec = ensureIssueRecords().find(r => r.id === el.dataset.issueRowText);
+    if (rec && rec.text !== (el.value || "")) {
+      rec.text = el.value || "";
+      saveLocal("");
+      persistIssueCloud();
+    }
     return;
   }
   if (el.matches("[data-issue-text]")) {
