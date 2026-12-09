@@ -315,51 +315,69 @@
     });
   }
 
+  function sheetCellValue(v) {
+    if (v == null) return "";
+    if (typeof v === "number") return isFinite(v) ? v : "";
+    if (typeof v === "boolean") return v;
+    if (v instanceof Date) {
+      if (isNaN(v.getTime())) return "";
+      return v.toISOString();
+    }
+    if (typeof v === "object") {
+      try { return JSON.stringify(v).slice(0, 49000); } catch (e) { return ""; }
+    }
+    const s = String(v);
+    return s.length > 49000 ? s.slice(0, 49000) : s;
+  }
+
   function sheetsBatchUpdateValues(spreadsheetId, aoaByName) {
     const data = [];
+    const tailRanges = [];
     Object.keys(aoaByName || {}).forEach(function (name) {
-      const values = aoaByName[name] || [];
+      const values = (aoaByName[name] || []).map(function (row) {
+        return (row || []).map(sheetCellValue);
+      });
       data.push({
         range: quoteSheetRange(name, "A1"),
         majorDimension: "ROWS",
-        values: values
+        values: values.length ? values : [[""]]
       });
+      const tailStart = Math.max(2, values.length + 1);
+      if (tailStart <= 2000) tailRanges.push(quoteSheetRange(name, "A" + tailStart + ":ZZ2000"));
     });
     if (!data.length) return Promise.resolve({});
-    // 先清再寫，避免殘留舊列
-    const clearData = data.map(function (d) {
-      return { range: d.range.replace(/!A1$/, "!A1:ZZ2000") };
-    });
+    // 先寫入新內容，成功後再清掉下方舊列。避免寫入失敗時整本被清空。
     return sheetsFetch(
       "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(spreadsheetId) +
-      "/values:batchClear",
+      "/values:batchUpdate",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ranges: clearData.map(function (c) { return c.range; }) })
+        body: JSON.stringify({ valueInputOption: "RAW", data: data })
       }
     ).then(function (res) {
-      if (!res.ok && res.status !== 400) {
-        return res.text().then(function (t) {
-          throw new Error("清除試算表失敗 " + res.status + " " + t);
-        });
-      }
-      return sheetsFetch(
-        "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(spreadsheetId) +
-        "/values:batchUpdate",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ valueInputOption: "RAW", data: data })
-        }
-      );
-    }).then(function (res) {
       if (!res.ok) {
         return res.text().then(function (t) {
           throw new Error("寫入試算表失敗 " + res.status + " " + t);
         });
       }
-      return res.json().catch(function () { return {}; });
+      if (!tailRanges.length) return res.json().catch(function () { return {}; });
+      return sheetsFetch(
+        "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(spreadsheetId) +
+        "/values:batchClear",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ranges: tailRanges })
+        }
+      ).then(function (clearRes) {
+        if (!clearRes.ok && clearRes.status !== 400) {
+          return clearRes.text().then(function (t) {
+            console.warn("清除試算表舊列失敗", clearRes.status, t);
+          });
+        }
+        return res.json().catch(function () { return {}; });
+      });
     });
   }
 
@@ -638,7 +656,19 @@
       .then(function () { delete sheetsMigrateBusy[key]; });
   }
 
+  const sheetWriteLocks = Object.create(null);
+
   function writePayloadToSheets(spreadsheetId, payload) {
+    const sid = String(spreadsheetId || "");
+    const prev = sheetWriteLocks[sid] || Promise.resolve();
+    const run = prev.catch(function () {}).then(function () {
+      return writePayloadToSheetsNow(sid, payload);
+    });
+    sheetWriteLocks[sid] = run.then(function () {}, function () {});
+    return run;
+  }
+
+  function writePayloadToSheetsNow(spreadsheetId, payload) {
     const codec = global.LineSheetsCodec;
     if (!codec) return Promise.reject(new Error("缺少 LineSheetsCodec"));
     // 人讀表需要 XLSX codec
