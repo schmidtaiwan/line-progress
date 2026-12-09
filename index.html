@@ -1298,6 +1298,7 @@
   .issue-card .when { font-weight: 700; color: #16324a; }
   .issue-card .eq { font-weight: 700; margin: 4px 0; }
   .issue-card .text { white-space: pre-wrap; line-height: 1.45; margin: 6px 0 8px; }
+  .btn-photo.is-listening { background: #b42318; color: #fff; border-color: #b42318; }
   .photo-chip .btn-del, .file-chip .btn-del {
     width: 100%; padding: 4px 6px; font-size: 13px;
   }
@@ -2349,7 +2350,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 131;
+const PAGE_BUILD = 132;
 const PAGE_DATE = "2026-12-09";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -2977,6 +2978,7 @@ function applyProjectPayload(saved) {
   state.issueEq = "";
   state.issueText = "";
   issueDraftFiles = [];
+  stopIssueSpeech();
   if (saved.title) DATA.title = saved.title;
   if (saved.subtitle) DATA.subtitle = saved.subtitle;
   // 一律覆寫來源，避免空白專案殘留上一案（如 VIVO xlsx）字串
@@ -7674,7 +7676,11 @@ function renderIssues() {
         ${opts || ""}
       </select>
       <label for="issueText">問題點</label>
-      <textarea id="issueText" data-issue-text placeholder="描述問題點">${escapeHtml(state.issueText || "")}</textarea>
+      <textarea id="issueText" data-issue-text placeholder="描述問題點，或按錄音轉文字">${escapeHtml(state.issueText || "")}</textarea>
+      <div class="row">
+        <button type="button" class="btn-photo${issueSpeechRec ? " is-listening" : ""}" data-issue-speech>${issueSpeechRec ? "停止錄音" : "錄音轉文字"}</button>
+        <span class="note" data-issue-speech-note>${issueSpeechRec ? "正在聽…說完可按停止" : "用麥克風把話寫進問題點"}</span>
+      </div>
       <label>照片</label>
       <div class="row">
         <input type="file" accept="image/*" multiple data-issue-files>
@@ -7687,7 +7693,89 @@ function renderIssues() {
     ${cards || `<p class="note">尚無問題記錄。</p>`}`;
 }
 
+let issueSpeechRec = null;
+
+function stopIssueSpeech() {
+  const rec = issueSpeechRec;
+  if (!rec) return;
+  issueSpeechRec = null;
+  try { rec.onend = null; rec.stop(); } catch (e) {}
+  const btn = document.querySelector("[data-issue-speech]");
+  const note = document.querySelector("[data-issue-speech-note]");
+  if (btn) {
+    btn.textContent = "錄音轉文字";
+    btn.classList.remove("is-listening");
+  }
+  if (note) note.textContent = "用麥克風把話寫進問題點";
+}
+
+function toggleIssueSpeech() {
+  if (issueSpeechRec) {
+    const el = document.querySelector("[data-issue-text]");
+    if (el) state.issueText = el.value || "";
+    stopIssueSpeech();
+    return;
+  }
+  const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Ctor) {
+    toast("此瀏覽器不支援錄音轉文字，請用 Chrome");
+    return;
+  }
+  const textEl = document.querySelector("[data-issue-text]");
+  const base = textEl ? (textEl.value || "") : (state.issueText || "");
+  const prefix = base && !/\s$/.test(base) ? base + " " : base;
+  const rec = new Ctor();
+  issueSpeechRec = rec;
+  rec.lang = "zh-TW";
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onstart = function () {
+    const btn = document.querySelector("[data-issue-speech]");
+    const note = document.querySelector("[data-issue-speech-note]");
+    if (btn) {
+      btn.textContent = "停止錄音";
+      btn.classList.add("is-listening");
+    }
+    if (note) note.textContent = "正在聽…說完可按停止";
+  };
+  rec.onresult = function (ev) {
+    let said = "";
+    for (let i = 0; i < ev.results.length; i++) said += ev.results[i][0].transcript;
+    const next = prefix + said;
+    state.issueText = next;
+    const el = document.querySelector("[data-issue-text]");
+    if (el) el.value = next;
+  };
+  rec.onerror = function (ev) {
+    const code = (ev && ev.error) || "";
+    if (code === "not-allowed" || code === "service-not-allowed") toast("請允許麥克風權限");
+    else if (code === "no-speech") toast("沒有聽到聲音，請再按一次");
+    else if (code === "network") toast("語音服務連線失敗，請檢查網路");
+    else if (code && code !== "aborted") toast("錄音轉文字失敗：" + code);
+  };
+  rec.onend = function () {
+    if (issueSpeechRec !== rec) return;
+    issueSpeechRec = null;
+    const el = document.querySelector("[data-issue-text]");
+    if (el) state.issueText = el.value || "";
+    const btn = document.querySelector("[data-issue-speech]");
+    const note = document.querySelector("[data-issue-speech-note]");
+    if (btn) {
+      btn.textContent = "錄音轉文字";
+      btn.classList.remove("is-listening");
+    }
+    if (note) note.textContent = "用麥克風把話寫進問題點";
+  };
+  try {
+    rec.start();
+  } catch (e) {
+    issueSpeechRec = null;
+    toast("無法開始錄音");
+  }
+}
+
 async function saveIssueRecord() {
+  stopIssueSpeech();
   const textEl = document.querySelector("[data-issue-text]");
   const eqEl = document.querySelector("[data-issue-eq]");
   if (textEl) state.issueText = textEl.value || "";
@@ -9740,6 +9828,10 @@ document.body.addEventListener("click", ev => {
     else render();
     return;
   }
+  if (ev.target.closest("[data-issue-speech]")) {
+    toggleIssueSpeech();
+    return;
+  }
   if (ev.target.closest("[data-issue-save]")) {
     saveIssueRecord();
     return;
@@ -9759,6 +9851,7 @@ document.body.addEventListener("click", ev => {
   }
   const tab = ev.target.closest("nav.tabs button");
   if (tab) {
+    if (tab.dataset.tab !== "issues") stopIssueSpeech();
     if (isProjectsOverview() && tab.dataset.tab !== "weekly") {
       toast("專案總覽僅顯示報表，請先點左側單一專案");
       return;
