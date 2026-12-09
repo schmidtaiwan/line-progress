@@ -2179,10 +2179,61 @@
   html.is-mobile .install-app [data-install-app] { background: #fff; color: #16324a; }
   html.is-mobile .install-app [data-install-dismiss] { background: transparent; color: #c5d4e0; }
   html.is-mobile body.locked .install-app { bottom: calc(12px + var(--safe-b)); }
+  .mobile-entry {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(24px + var(--safe-t)) 20px calc(24px + var(--safe-b));
+    background: rgba(15, 36, 54, 0.94);
+  }
+  .mobile-entry[hidden] { display: none !important; }
+  .mobile-entry-card {
+    width: 100%;
+    max-width: 420px;
+    background: #fff;
+    border-radius: 18px;
+    padding: 22px 18px 18px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  }
+  .mobile-entry-card h2 { margin: 0 0 8px; font-size: 22px; }
+  .mobile-entry-card p { margin: 0 0 16px; color: var(--muted); line-height: 1.45; }
+  .mobile-entry-card button {
+    display: block;
+    width: 100%;
+    min-height: 56px;
+    margin-top: 10px;
+    border-radius: 12px;
+    font: inherit;
+    font-size: 18px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .mobile-entry-card [data-mobile-entry="issues"] {
+    border: 0;
+    background: #1d4f91;
+    color: #fff;
+  }
+  .mobile-entry-card [data-mobile-entry="project"] {
+    border: 1px solid var(--line);
+    background: #fff;
+    color: #16324a;
+  }
+  body.mobile-entry-open nav.tabs { visibility: hidden; }
 
 </style>
 </head>
 <body>
+<div id="mobileEntry" class="mobile-entry" hidden>
+  <div class="mobile-entry-card">
+    <h2>要做什麼？</h2>
+    <p>可以先記錄問題，或進入原來的專案畫面。</p>
+    <button type="button" data-mobile-entry="issues">記錄</button>
+    <button type="button" data-mobile-entry="project">進入專案</button>
+  </div>
+</div>
 <div class="app-shell">
 <aside class="project-rail" id="projectRail" aria-label="專案列表">
   <h2 class="rail-title">專案</h2>
@@ -2358,7 +2409,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 135;
+const PAGE_BUILD = 136;
 const PAGE_DATE = "2026-12-09";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -7632,6 +7683,7 @@ function render() {
   applyMobileClass();
   // 有雲端登入需求時：未登入一律不顯示資料（即使腳本載入失敗也不放行）
   if (REQUIRE_CLOUD_LOGIN && !isCloudLoggedIn()) {
+    hideMobileEntry();
     if (state.bootLoading) renderBootLoadGate();
     else renderLoginGate();
     return;
@@ -7698,6 +7750,42 @@ function render() {
   }
   if (state.tab === "sheets") renderSheetsEmbed();
   if (state.tab === "settings") renderSettings();
+  maybeShowMobileEntry();
+}
+
+let mobileEntryShown = false;
+
+function hideMobileEntry() {
+  const host = document.getElementById("mobileEntry");
+  if (host) host.hidden = true;
+  document.body.classList.remove("mobile-entry-open");
+}
+
+function maybeShowMobileEntry() {
+  if (mobileEntryShown || !isMobileView() || !isCloudLoggedIn()) return;
+  if (state.bootLoading || state.projectsLoading) return;
+  if (document.body.classList.contains("locked")) return;
+  const host = document.getElementById("mobileEntry");
+  if (!host) return;
+  mobileEntryShown = true;
+  host.hidden = false;
+  document.body.classList.add("mobile-entry-open");
+}
+
+async function chooseMobileEntry(mode) {
+  hideMobileEntry();
+  if (mode !== "issues") {
+    render();
+    return;
+  }
+  const list = (state.projects || []).filter(p => p && p.id !== PROJECTS_OVERVIEW_ID);
+  const onProject = state.project && state.project.id !== PROJECTS_OVERVIEW_ID;
+  state.tab = "issues";
+  if (!onProject && list.length) {
+    await activateProject(list[0], { skipConfirm: true, fromCloud: true });
+    if (state.project && state.project.id !== PROJECTS_OVERVIEW_ID) state.tab = "issues";
+  }
+  render();
 }
 
 let issueDraftFiles = [];
@@ -9955,6 +10043,11 @@ document.body.addEventListener("click", ev => {
     if (state.reportPeriod === "custom") ensureReportCustomDates();
     if (state.tab === "weekly") renderWeekly();
     else render();
+    return;
+  }
+  const mobileEntryBtn = ev.target.closest("[data-mobile-entry]");
+  if (mobileEntryBtn) {
+    chooseMobileEntry(mobileEntryBtn.dataset.mobileEntry);
     return;
   }
   if (ev.target.closest("[data-issue-speech]")) {
