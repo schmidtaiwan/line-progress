@@ -1274,6 +1274,30 @@
   .photo-chip .thumb {
     width: 100%; height: 72px; object-fit: cover; border-radius: 6px; background: #edf2f7;
   }
+  .issue-form, .issue-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow);
+    margin-bottom: 12px;
+  }
+  .issue-form label, .issue-card .meta { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .issue-form select, .issue-form textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    background: #fff;
+  }
+  .issue-form textarea { min-height: 88px; resize: vertical; }
+  .issue-form .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .issue-card .when { font-weight: 700; color: #16324a; }
+  .issue-card .eq { font-weight: 700; margin: 4px 0; }
+  .issue-card .text { white-space: pre-wrap; line-height: 1.45; margin: 6px 0 8px; }
   .photo-chip .btn-del, .file-chip .btn-del {
     width: 100%; padding: 4px 6px; font-size: 13px;
   }
@@ -2198,6 +2222,7 @@
   <nav class="tabs" id="tabs">
     <button data-tab="weekly" class="active"><span class="tab-full">報表</span><span class="tab-short">報表</span></button>
     <button data-tab="items"><span class="tab-full">進度填寫</span><span class="tab-short">進度</span></button>
+    <button data-tab="issues"><span class="tab-full">問題記錄</span><span class="tab-short">問題</span></button>
     <button data-tab="map"><span class="tab-full">總圖</span><span class="tab-short">總圖</span></button>
     <button data-tab="sheets"><span class="tab-full">試算表</span><span class="tab-short">Sheets</span></button>
     <button data-tab="settings"><span class="tab-full">⚙ 設定</span><span class="tab-short">⚙設定</span></button>
@@ -2209,6 +2234,7 @@
   <section id="weekly"></section>
   <section id="overview" class="hidden"></section>
   <section id="items" class="hidden"></section>
+  <section id="issues" class="hidden"></section>
   <section id="map" class="hidden"></section>
   <section id="sheets" class="hidden"></section>
   <section id="settings" class="hidden"></section>
@@ -2312,7 +2338,7 @@ try {
   const gm = localStorage.getItem("vivo_line_gantt_mode");
   if (gm === "day" || gm === "scale") { /* applied after state init */ window.__INIT_GANTT_MODE = gm; }
 } catch (e) {}
-const state = { tab: "weekly", seg: "全部", q: "", eq: 0, stage: 0, onlyHigh: false, itemsExpand: false, itemsSettingsOpen: false, stageRecordOpen: null, dirty: false, mapDir: "ltr", openRemark: null, openDates: null, syncConflict: false, syncCheckBusy: false, lastSyncedFp: "", mobile: false, dateClipboard: "", dateCtxTarget: null, eqClipboard: null, eqCtxTarget: null, projectClipboard: null, projCtxTarget: null, stageRecCtx: null, openHierRemark: null, weeklyPanel: "gantt", ganttMode: "scale", reportPeriod: "today", reportCustomFrom: "", reportCustomTo: "", projects: [], project: null, projectsError: "", projectsLoading: false, overviewSnapshots: [], overviewLoading: false, cloudAccount: "", projectLoadGen: 0, bootLoading: false, bootLoadPhase: "", bootLoadStartedAt: 0, bootLoadTimer: null, projDragId: "", projDragMoved: false, versionStale: false, remoteBuild: 0 };
+const state = { tab: "weekly", seg: "全部", q: "", eq: 0, stage: 0, onlyHigh: false, itemsExpand: false, itemsSettingsOpen: false, stageRecordOpen: null, dirty: false, mapDir: "ltr", openRemark: null, openDates: null, syncConflict: false, syncCheckBusy: false, lastSyncedFp: "", mobile: false, dateClipboard: "", dateCtxTarget: null, eqClipboard: null, eqCtxTarget: null, projectClipboard: null, projCtxTarget: null, stageRecCtx: null, openHierRemark: null, weeklyPanel: "gantt", ganttMode: "scale", reportPeriod: "today", reportCustomFrom: "", reportCustomTo: "", projects: [], project: null, projectsError: "", projectsLoading: false, overviewSnapshots: [], overviewLoading: false, cloudAccount: "", projectLoadGen: 0, bootLoading: false, bootLoadPhase: "", bootLoadStartedAt: 0, bootLoadTimer: null, projDragId: "", projDragMoved: false, versionStale: false, remoteBuild: 0, issueEq: "", issueText: "" };
 // normalizeStructure 定義於下方；啟動時於首次 render 前再呼叫一次
 let cloudWatchTimer = null;
 const CLOUD_WATCH_MS = 60000;
@@ -2323,7 +2349,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 130;
+const PAGE_BUILD = 131;
 const PAGE_DATE = "2026-12-09";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -2861,7 +2887,8 @@ function cloudPayload() {
     segOrder: DATA.segOrder,
     stageRecords: Array.isArray(DATA.stageRecords) ? DATA.stageRecords : [],
     nodes: Array.isArray(DATA.nodes) ? DATA.nodes : [],
-    eqItemSet: DATA.eqItemSet || ""
+    eqItemSet: DATA.eqItemSet || "",
+    issueRecords: Array.isArray(DATA.issueRecords) ? DATA.issueRecords : []
   };
 }
 
@@ -2946,6 +2973,10 @@ function applyProjectPayload(saved) {
   if (Array.isArray(saved.stageRecords)) DATA.stageRecords = clone(saved.stageRecords);
   else if (!Array.isArray(DATA.stageRecords)) DATA.stageRecords = [];
   DATA.eqItemSet = saved.eqItemSet || "";
+  DATA.issueRecords = Array.isArray(saved.issueRecords) ? clone(saved.issueRecords) : [];
+  state.issueEq = "";
+  state.issueText = "";
+  issueDraftFiles = [];
   if (saved.title) DATA.title = saved.title;
   if (saved.subtitle) DATA.subtitle = saved.subtitle;
   // 一律覆寫來源，避免空白專案殘留上一案（如 VIVO xlsx）字串
@@ -3132,7 +3163,8 @@ function blankProjectPayload(name) {
     stages: stageDefs,
     segOrder: [],
     nodes: [],
-    stageRecords: stageDefs.map(function () { return { logs: [], photos: [], files: [] }; })
+    stageRecords: stageDefs.map(function () { return { logs: [], photos: [], files: [] }; }),
+    issueRecords: []
   };
 }
 
@@ -7556,7 +7588,7 @@ function render() {
       if (btn.dataset.tab === "sheets") btn.title = "嵌入本專案 Google 試算表（進度雲端來源）";
     }
   });
-  ["weekly", "overview", "items", "map", "sheets", "settings"].forEach(id => {
+  ["weekly", "overview", "items", "issues", "map", "sheets", "settings"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle("hidden", id !== state.tab);
   });
@@ -7578,6 +7610,7 @@ function render() {
     if (usesChecklistViews()) renderItems();
     else renderHierarchyItems();
   }
+  if (state.tab === "issues") renderIssues();
   if (state.tab === "map") {
     if (usesChecklistViews()) renderMap();
     else {
@@ -7587,6 +7620,122 @@ function render() {
   }
   if (state.tab === "sheets") renderSheetsEmbed();
   if (state.tab === "settings") renderSettings();
+}
+
+let issueDraftFiles = [];
+
+function issueEqKey(eq) {
+  if (!eq) return "";
+  return [eq.idx || "", eq.seg || "", eq.name || ""].join("|");
+}
+
+function issueEqLabel(eq) {
+  if (!eq) return "未指定設備";
+  return [eq.idx, eq.seg, eq.name].filter(v => v != null && String(v).trim() && String(v) !== "-").join(" ");
+}
+
+function ensureIssueRecords() {
+  if (!Array.isArray(DATA.issueRecords)) DATA.issueRecords = [];
+  return DATA.issueRecords;
+}
+
+function renderIssues() {
+  const host = document.getElementById("issues");
+  if (!host) return;
+  ensureIssueRecords();
+  const eqs = DATA.equipment || [];
+  const opts = eqs.map(eq => {
+    const key = issueEqKey(eq);
+    const sel = key === state.issueEq ? " selected" : "";
+    return `<option value="${escapeAttr(key)}"${sel}>${escapeHtml(issueEqLabel(eq))}</option>`;
+  }).join("");
+  const fileNote = issueDraftFiles.length ? ("已選 " + issueDraftFiles.length + " 張，送出時上傳") : "可選多張，送出時上傳";
+  const cards = ensureIssueRecords().slice().reverse().map(rec => {
+    const photos = Array.isArray(rec.photos) ? rec.photos : [];
+    const chips = photos.map(p => {
+      const href = (p && p.webViewLink) || (p && p.id ? ("https://drive.google.com/file/d/" + p.id + "/view") : "#");
+      const name = escapeHtml((p && p.name) || "照片");
+      return `<div class="photo-chip"><a href="${escapeAttr(href)}" target="_blank" rel="noopener">${name}</a></div>`;
+    }).join("");
+    return `<article class="issue-card">
+      <div class="meta when">記錄時間 ${escapeHtml(formatTaiwanDateTime(rec.at) || rec.at || "")}</div>
+      <div class="eq">${escapeHtml(rec.eqLabel || "未指定設備")}</div>
+      <div class="text">${escapeHtml(rec.text || "")}</div>
+      ${chips ? `<div class="photo-gallery">${chips}</div>` : ""}
+      <button type="button" class="btn-del" data-issue-del="${escapeAttr(rec.id)}">刪除</button>
+    </article>`;
+  }).join("");
+  host.innerHTML = `${cloudBarHtml()}
+    <form class="issue-form" data-issue-form>
+      <h2 class="section-title" style="margin-top:0">新增問題記錄</h2>
+      <label for="issueEq">設備</label>
+      <select id="issueEq" data-issue-eq>
+        <option value="">不指定設備</option>
+        ${opts || ""}
+      </select>
+      <label for="issueText">問題點</label>
+      <textarea id="issueText" data-issue-text placeholder="描述問題點">${escapeHtml(state.issueText || "")}</textarea>
+      <label>照片</label>
+      <div class="row">
+        <input type="file" accept="image/*" multiple data-issue-files>
+        <span class="note" data-issue-file-note>${escapeHtml(fileNote)}</span>
+      </div>
+      <p class="note">送出當下自動記錄時間（台灣時間），不用手填。</p>
+      <button type="button" class="btn-save" data-issue-save>新增記錄</button>
+    </form>
+    <h2 class="section-title">問題記錄 ${ensureIssueRecords().length ? "（" + ensureIssueRecords().length + "）" : ""}</h2>
+    ${cards || `<p class="note">尚無問題記錄。</p>`}`;
+}
+
+async function saveIssueRecord() {
+  const textEl = document.querySelector("[data-issue-text]");
+  const eqEl = document.querySelector("[data-issue-eq]");
+  if (textEl) state.issueText = textEl.value || "";
+  if (eqEl) state.issueEq = eqEl.value || "";
+  const text = String(state.issueText || "").trim();
+  if (!text && !issueDraftFiles.length) {
+    toast("請輸入問題點或選擇照片");
+    return;
+  }
+  if (!window.LineOneDrive || !isCloudLoggedIn()) {
+    toast("請先登入 Google");
+    return;
+  }
+  const eq = (DATA.equipment || []).find(e => issueEqKey(e) === state.issueEq) || null;
+  const photos = [];
+  try {
+    if (issueDraftFiles.length) {
+      toast("正在上傳照片（" + issueDraftFiles.length + "）…");
+      const label = "issue_" + String((eq && eq.name) || "item").slice(0, 20);
+      for (const file of issueDraftFiles) {
+        photos.push(await LineOneDrive.uploadPhoto(file, label));
+      }
+    }
+    ensureIssueRecords().push({
+      id: "iss_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      at: new Date().toISOString(),
+      eqKey: eq ? issueEqKey(eq) : "",
+      eqLabel: eq ? issueEqLabel(eq) : "未指定設備",
+      text: text,
+      photos: photos
+    });
+    issueDraftFiles = [];
+    state.issueText = "";
+    saveLocal("已新增問題記錄");
+    try {
+      await LineOneDrive.uploadJson(cloudPayload());
+      state.dirty = false;
+      updateCloudBar();
+    } catch (e2) {
+      console.warn(e2);
+      toast("記錄已寫在本機，雲端儲存失敗，請再按「儲存」");
+    }
+    renderIssues();
+    toast("已記錄 " + (formatTaiwanDateTime(ensureIssueRecords().slice(-1)[0].at) || ""));
+  } catch (e) {
+    console.error(e);
+    toast("新增失敗：" + ((e && e.message) || e));
+  }
 }
 
 function renderSheetsEmbed() {
@@ -9591,6 +9740,23 @@ document.body.addEventListener("click", ev => {
     else render();
     return;
   }
+  if (ev.target.closest("[data-issue-save]")) {
+    saveIssueRecord();
+    return;
+  }
+  const issueDel = ev.target.closest("[data-issue-del]");
+  if (issueDel) {
+    const id = issueDel.dataset.issueDel;
+    if (!confirm("刪除這筆問題記錄？")) return;
+    DATA.issueRecords = ensureIssueRecords().filter(r => r.id !== id);
+    saveLocal("已刪除問題記錄");
+    LineOneDrive.uploadJson(cloudPayload()).then(() => {
+      state.dirty = false;
+      updateCloudBar();
+    }).catch(e => toast("雲端儲存失敗：" + ((e && e.message) || e)));
+    renderIssues();
+    return;
+  }
   const tab = ev.target.closest("nav.tabs button");
   if (tab) {
     if (isProjectsOverview() && tab.dataset.tab !== "weekly") {
@@ -10806,6 +10972,20 @@ document.body.addEventListener("change", async (ev) => {
 document.body.addEventListener("change", ev => {
 
   const el = ev.target;
+  if (el.matches("[data-issue-eq]")) {
+    state.issueEq = el.value || "";
+    return;
+  }
+  if (el.matches("[data-issue-text]")) {
+    state.issueText = el.value || "";
+    return;
+  }
+  if (el.matches("[data-issue-files]")) {
+    issueDraftFiles = el.files ? Array.from(el.files) : [];
+    const note = el.parentElement && el.parentElement.querySelector("[data-issue-file-note]");
+    if (note) note.textContent = issueDraftFiles.length ? ("已選 " + issueDraftFiles.length + " 張，送出時上傳") : "可選多張，送出時上傳";
+    return;
+  }
   const reportCustom = el.closest("[data-report-custom]");
   if (reportCustom) {
     const which = reportCustom.dataset.reportCustom;
