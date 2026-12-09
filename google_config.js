@@ -48,10 +48,7 @@ window.GOOGLE_CONFIG = {
   // 20261102-sheets3：索引改 Sheets-only，不再雙寫 JSON
   forceIndexBuildId: "20261102-sheets3",
   forceIndexProjects: [
-    { id: "p-dip-auto", name: "DIP自動換線", arch: "unified" },
-    { id: "p-r01-mep", name: "R01機電工程", arch: "unified" },
-    { id: "p-r01-pre", name: "R01機電前置工程", arch: "unified" },
-    { id: "vivo-r01", name: "VIVO R01", arch: "unified", legacyFallback: true }
+    { id: "vivo-r02", name: "VIVO R02", arch: "unified" }
   ],
 
   // 各專案進度：可選仍寫 line_data.json 備份（與索引 JSON 無關）

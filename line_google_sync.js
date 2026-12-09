@@ -841,18 +841,46 @@
   }
 
   function defaultProjectsList() {
-    const legacyPath = (cfg.legacyFolderPath || "R01_V4架線進度").trim();
-    const folderName = sanitizeProjectFolderName("VIVO R01");
+    const folderName = sanitizeProjectFolderName("VIVO R02");
     const newPath = projectsRootParts().concat([folderName]).join("/");
     return [{
-      id: "vivo-r01",
-      name: "VIVO R01",
+      id: "vivo-r02",
+      name: "VIVO R02",
       folderPath: newPath,
-      legacyFallback: true,
-      legacyFolderPath: legacyPath,
-      legacyFileName: (cfg.legacyFileName || "vivo_r01_line_data.json").trim(),
+      arch: "unified",
+      legacyFallback: false,
       createdAt: new Date().toISOString()
     }];
+  }
+
+  function isVivoR02Project(proj) {
+    return normFolderKey(proj && proj.name) === "vivor02";
+  }
+
+  /** 只留名稱為 VIVO R02 的專案，其餘從清單與雲端資料夾移除 */
+  function pruneKeepVivoR02() {
+    return readProjectsIndexRaw().then(function (raw) {
+      const list = (raw && raw.list) || [];
+      const keep = list.filter(isVivoR02Project);
+      const drop = list.filter(function (p) { return !isVivoR02Project(p); });
+      if (!keep.length) {
+        const names = list.map(function (p) { return p && p.name; }).filter(Boolean).join("、");
+        return Promise.reject(new Error("找不到「VIVO R02」，沒有刪除。目前清單：" + (names || "（空）")));
+      }
+      if (!drop.length) return { kept: keep, dropped: [] };
+      return saveProjectsIndex(keep).then(function () {
+        let chain = Promise.resolve();
+        drop.forEach(function (p) {
+          chain = chain.then(function () {
+            const trashSheet = p.spreadsheetId
+              ? trashOrDeleteDriveId(p.spreadsheetId).catch(function (e) { console.warn(e); })
+              : Promise.resolve();
+            return trashSheet.then(function () { return deleteProjectFolder(p); });
+          });
+        });
+        return chain.then(function () { return { kept: keep, dropped: drop }; });
+      });
+    });
   }
 
   function parentIdOrRoot(folderId) {
@@ -2957,6 +2985,7 @@
     createProject: createProject,
     renameProject: renameProject,
     deleteProject: deleteProject,
+    pruneKeepVivoR02: pruneKeepVivoR02,
     duplicateProject: duplicateProject,
     uniqueProjectName: uniqueProjectName,
     sanitizeProjectFolderName: sanitizeProjectFolderName,

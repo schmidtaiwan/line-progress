@@ -2292,12 +2292,12 @@
   </div>
 </div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="google_config.js?v=89"></script>
+<script src="google_config.js?v=90"></script>
 <script src="xlsx-js-style.min.js?v=36"></script>
 <script src="exceljs.min.js?v=36"></script>
 <script src="export_line_xlsx.js?v=71"></script>
 <script src="line_sheets_codec.js?v=71"></script>
-<script src="line_google_sync.js?v=105"></script>
+<script src="line_google_sync.js?v=106"></script>
 <script>
 const BASE = JSON.parse(document.getElementById("payload").textContent);
 let STORE_KEY = "vivo_r01_line_dashboard_" + (BASE.source || "default");
@@ -2323,8 +2323,8 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 128;
-const PAGE_DATE = "2026-12-06";
+const PAGE_BUILD = 129;
+const PAGE_DATE = "2026-12-09";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
 if (window.__INIT_GANTT_MODE) { state.ganttMode = window.__INIT_GANTT_MODE; delete window.__INIT_GANTT_MODE; }
@@ -3310,10 +3310,28 @@ async function ensureProjectsLoaded() {
   renderProjectRail();
   try {
     // 專案清單來自「目前登入帳號」的 Drive：架線進度專案/projects_index.json
-    const list = await LineOneDrive.loadProjectsIndex();
+    let list = await LineOneDrive.loadProjectsIndex();
     // 若載入中途又換帳，丟棄結果
     if (state.cloudAccount && state.cloudAccount !== accountScopeKey()) {
       return;
+    }
+    const pruneKey = "line_prune_keep_vivo_r02_v1";
+    let prunePending = false;
+    try { prunePending = localStorage.getItem(pruneKey) !== "1"; } catch (e) { prunePending = true; }
+    if (prunePending && typeof LineOneDrive.pruneKeepVivoR02 === "function") {
+      updateBootLoadPhase("只保留 VIVO R02，刪除其他專案…");
+      try {
+        const result = await LineOneDrive.pruneKeepVivoR02();
+        (result.dropped || []).forEach(p => {
+          try { localStorage.removeItem(storeKeyForProject(p)); } catch (e2) {}
+        });
+        list = result.kept || [];
+        try { localStorage.setItem(pruneKey, "1"); } catch (e3) {}
+        toast("已刪除其他專案，只保留 VIVO R02");
+      } catch (pruneErr) {
+        console.warn(pruneErr);
+        toast(String((pruneErr && pruneErr.message) || pruneErr));
+      }
     }
     state.projects = list || [];
     state.projectsError = "";
