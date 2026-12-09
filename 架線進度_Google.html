@@ -2350,7 +2350,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 132;
+const PAGE_BUILD = 133;
 const PAGE_DATE = "2026-12-09";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -2889,7 +2889,7 @@ function cloudPayload() {
     stageRecords: Array.isArray(DATA.stageRecords) ? DATA.stageRecords : [],
     nodes: Array.isArray(DATA.nodes) ? DATA.nodes : [],
     eqItemSet: DATA.eqItemSet || "",
-    issueRecords: Array.isArray(DATA.issueRecords) ? DATA.issueRecords : []
+    issueRecords: issueRecordsForCloud()
   };
 }
 
@@ -7608,6 +7608,7 @@ function render() {
 }
 
 let issueDraftFiles = [];
+let issueCloudChain = Promise.resolve();
 
 function issueEqKey(eq) {
   if (!eq) return "";
@@ -7624,6 +7625,21 @@ function ensureIssueRecords() {
   return DATA.issueRecords;
 }
 
+function issueRecordsForCloud() {
+  return (Array.isArray(DATA.issueRecords) ? DATA.issueRecords : []).map(function (r) {
+    return {
+      id: r.id,
+      at: r.at,
+      eqKey: r.eqKey || "",
+      eqLabel: r.eqLabel || "",
+      text: r.text || "",
+      photos: (Array.isArray(r.photos) ? r.photos : []).filter(function (p) { return p && p.id; }).map(function (p) {
+        return { id: p.id, name: p.name || "", webViewLink: p.webViewLink || "" };
+      })
+    };
+  });
+}
+
 function renderIssues() {
   const host = document.getElementById("issues");
   if (!host) return;
@@ -7634,19 +7650,29 @@ function renderIssues() {
     const sel = key === state.issueEq ? " selected" : "";
     return `<option value="${escapeAttr(key)}"${sel}>${escapeHtml(issueEqLabel(eq))}</option>`;
   }).join("");
-  const fileNote = issueDraftFiles.length ? ("已選 " + issueDraftFiles.length + " 張，送出時上傳") : "可選多張，送出時上傳";
+  const fileNote = issueDraftFiles.length ? ("已選 " + issueDraftFiles.length + " 張，送出後背景上傳") : "可拍照或從相簿選，送出後在背景上傳";
   const cards = ensureIssueRecords().slice().reverse().map(rec => {
     const photos = Array.isArray(rec.photos) ? rec.photos : [];
-    const chips = photos.map(p => {
-      const href = (p && p.webViewLink) || (p && p.id ? ("https://drive.google.com/file/d/" + p.id + "/view") : "#");
-      const name = escapeHtml((p && p.name) || "照片");
-      return `<div class="photo-chip"><a href="${escapeAttr(href)}" target="_blank" rel="noopener">${name}</a></div>`;
-    }).join("");
+    const locals = Array.isArray(rec.localPhotos) ? rec.localPhotos : [];
+    let chips = "";
+    if (rec.uploading && locals.length) {
+      chips = locals.map(url => `<div class="photo-chip"><img class="thumb" alt="" src="${escapeAttr(url)}"></div>`).join("");
+    } else {
+      chips = photos.map(p => {
+        const href = (p && p.webViewLink) || (p && p.id ? ("https://drive.google.com/file/d/" + p.id + "/view") : "#");
+        const name = escapeHtml((p && p.name) || "照片");
+        return `<div class="photo-chip"><a href="${escapeAttr(href)}" target="_blank" rel="noopener">${name}</a></div>`;
+      }).join("");
+    }
+    const status = rec.uploading
+      ? `<p class="note">正在背景上傳到雲端…</p>`
+      : (rec.uploadError ? `<p class="note">雲端尚未寫入：${escapeHtml(rec.uploadError)}</p>` : "");
     return `<article class="issue-card">
       <div class="meta when">記錄時間 ${escapeHtml(formatTaiwanDateTime(rec.at) || rec.at || "")}</div>
       <div class="eq">${escapeHtml(rec.eqLabel || "未指定設備")}</div>
       <div class="text">${escapeHtml(rec.text || "")}</div>
       ${chips ? `<div class="photo-gallery">${chips}</div>` : ""}
+      ${status}
       <button type="button" class="btn-del" data-issue-del="${escapeAttr(rec.id)}">刪除</button>
     </article>`;
   }).join("");
@@ -7666,7 +7692,10 @@ function renderIssues() {
       </div>
       <label>照片</label>
       <div class="row">
-        <input type="file" accept="image/*" multiple data-issue-files>
+        <button type="button" class="btn-photo" data-issue-camera>拍照</button>
+        <button type="button" class="btn-photo" data-issue-album>從相簿選</button>
+        <input type="file" class="photo-input" accept="image/*" capture="environment" data-issue-camera-input>
+        <input type="file" class="photo-input" accept="image/*" multiple data-issue-files>
         <span class="note" data-issue-file-note>${escapeHtml(fileNote)}</span>
       </div>
       <p class="note">送出當下自動記錄時間（台灣時間），不用手填。</p>
@@ -7757,15 +7786,24 @@ function toggleIssueSpeech() {
   }
 }
 
-async function saveIssueRecord() {
+function rememberIssueDraftFiles(list) {
+  const add = list ? Array.from(list).filter(Boolean) : [];
+  if (!add.length) return;
+  issueDraftFiles = issueDraftFiles.concat(add);
+  const note = document.querySelector("[data-issue-file-note]");
+  if (note) note.textContent = "已選 " + issueDraftFiles.length + " 張，送出後背景上傳";
+}
+
+function saveIssueRecord() {
   stopIssueSpeech();
   const textEl = document.querySelector("[data-issue-text]");
   const eqEl = document.querySelector("[data-issue-eq]");
   if (textEl) state.issueText = textEl.value || "";
   if (eqEl) state.issueEq = eqEl.value || "";
   const text = String(state.issueText || "").trim();
-  if (!text && !issueDraftFiles.length) {
-    toast("請輸入問題點或選擇照片");
+  const files = issueDraftFiles.slice();
+  if (!text && !files.length) {
+    toast("請輸入問題點或拍照");
     return;
   }
   if (!window.LineOneDrive || !isCloudLoggedIn()) {
@@ -7773,40 +7811,54 @@ async function saveIssueRecord() {
     return;
   }
   const eq = (DATA.equipment || []).find(e => issueEqKey(e) === state.issueEq) || null;
-  const photos = [];
-  try {
-    if (issueDraftFiles.length) {
-      toast("正在上傳照片（" + issueDraftFiles.length + "）…");
-      const label = "issue_" + String((eq && eq.name) || "item").slice(0, 20);
-      for (const file of issueDraftFiles) {
-        photos.push(await LineOneDrive.uploadPhoto(file, label));
-      }
+  const projectId = state.project && state.project.id;
+  const rec = {
+    id: "iss_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    at: new Date().toISOString(),
+    eqKey: eq ? issueEqKey(eq) : "",
+    eqLabel: eq ? issueEqLabel(eq) : "未指定設備",
+    text: text,
+    photos: [],
+    uploading: true,
+    localPhotos: files.map(file => URL.createObjectURL(file))
+  };
+  ensureIssueRecords().push(rec);
+  issueDraftFiles = [];
+  state.issueText = "";
+  saveLocal("");
+  renderIssues();
+  toast(files.length ? "已記錄，照片正在背景上傳" : "已記錄，正在背景存到雲端");
+  const label = "issue_" + String((eq && eq.name) || "item").slice(0, 20);
+  issueCloudChain = issueCloudChain.then(async function () {
+    if ((state.project && state.project.id) !== projectId) {
+      toast("已切換專案，上一筆問題記錄未寫入雲端");
+      return;
     }
-    ensureIssueRecords().push({
-      id: "iss_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      at: new Date().toISOString(),
-      eqKey: eq ? issueEqKey(eq) : "",
-      eqLabel: eq ? issueEqLabel(eq) : "未指定設備",
-      text: text,
-      photos: photos
-    });
-    issueDraftFiles = [];
-    state.issueText = "";
-    saveLocal("已新增問題記錄");
-    try {
-      await LineOneDrive.uploadJson(cloudPayload());
-      state.dirty = false;
-      updateCloudBar();
-    } catch (e2) {
-      console.warn(e2);
-      toast("記錄已寫在本機，雲端儲存失敗，請再按「儲存」");
+    const current = ensureIssueRecords().find(r => r.id === rec.id);
+    if (!current) return;
+    if (files.length) {
+      const photos = [];
+      for (const file of files) photos.push(await LineOneDrive.uploadPhoto(file, label));
+      const again = ensureIssueRecords().find(r => r.id === rec.id);
+      if (!again) return;
+      again.photos = photos;
+      (again.localPhotos || []).forEach(url => { try { URL.revokeObjectURL(url); } catch (e) {} });
+      again.localPhotos = [];
     }
-    renderIssues();
-    toast("已記錄 " + (formatTaiwanDateTime(ensureIssueRecords().slice(-1)[0].at) || ""));
-  } catch (e) {
+    const done = ensureIssueRecords().find(r => r.id === rec.id);
+    if (done) done.uploading = false;
+    await LineOneDrive.uploadJson(cloudPayload());
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(cloudPayload())); } catch (e) {}
+    state.dirty = false;
+    updateCloudBar();
+    if (state.tab === "issues") renderIssues();
+  }).catch(function (e) {
     console.error(e);
-    toast("新增失敗：" + ((e && e.message) || e));
-  }
+    rec.uploading = false;
+    rec.uploadError = (e && e.message) || String(e);
+    if (state.tab === "issues") renderIssues();
+    toast("背景上傳失敗：" + rec.uploadError);
+  });
 }
 
 function renderSheetsEmbed() {
@@ -9815,6 +9867,16 @@ document.body.addEventListener("click", ev => {
     toggleIssueSpeech();
     return;
   }
+  if (ev.target.closest("[data-issue-camera]")) {
+    const input = document.querySelector("[data-issue-camera-input]");
+    if (input) input.click();
+    return;
+  }
+  if (ev.target.closest("[data-issue-album]")) {
+    const input = document.querySelector("[data-issue-files]");
+    if (input) input.click();
+    return;
+  }
   if (ev.target.closest("[data-issue-save]")) {
     saveIssueRecord();
     return;
@@ -9823,9 +9885,17 @@ document.body.addEventListener("click", ev => {
   if (issueDel) {
     const id = issueDel.dataset.issueDel;
     if (!confirm("刪除這筆問題記錄？")) return;
+    const removed = ensureIssueRecords().find(r => r.id === id);
+    if (removed && Array.isArray(removed.localPhotos)) {
+      removed.localPhotos.forEach(url => { try { URL.revokeObjectURL(url); } catch (e) {} });
+    }
     DATA.issueRecords = ensureIssueRecords().filter(r => r.id !== id);
     saveLocal("已刪除問題記錄");
-    LineOneDrive.uploadJson(cloudPayload()).then(() => {
+    const projectId = state.project && state.project.id;
+    issueCloudChain = issueCloudChain.then(function () {
+      if ((state.project && state.project.id) !== projectId) return;
+      return LineOneDrive.uploadJson(cloudPayload());
+    }).then(function () {
       state.dirty = false;
       updateCloudBar();
     }).catch(e => toast("雲端儲存失敗：" + ((e && e.message) || e)));
@@ -11056,10 +11126,9 @@ document.body.addEventListener("change", ev => {
     state.issueText = el.value || "";
     return;
   }
-  if (el.matches("[data-issue-files]")) {
-    issueDraftFiles = el.files ? Array.from(el.files) : [];
-    const note = el.parentElement && el.parentElement.querySelector("[data-issue-file-note]");
-    if (note) note.textContent = issueDraftFiles.length ? ("已選 " + issueDraftFiles.length + " 張，送出時上傳") : "可選多張，送出時上傳";
+  if (el.matches("[data-issue-files]") || el.matches("[data-issue-camera-input]")) {
+    rememberIssueDraftFiles(el.files);
+    el.value = "";
     return;
   }
   const reportCustom = el.closest("[data-report-custom]");
