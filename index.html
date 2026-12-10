@@ -2030,22 +2030,6 @@
   .cloud-bar .icon-hover-btn[data-cloud-push] { margin-left: auto; }
   .app-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   body.locked .project-rail { display: none; }
-  .sheets-embed-wrap {
-    display: flex; flex-direction: column; gap: 10px; min-height: 70vh;
-  }
-  .sheets-embed-toolbar {
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-    font-size: 13px; color: var(--muted);
-  }
-  .sheets-embed-toolbar a {
-    color: #1d4f91; font-weight: 600; text-decoration: none;
-  }
-  .sheets-embed-toolbar a:hover { text-decoration: underline; }
-  .sheets-embed-frame {
-    width: 100%; flex: 1; min-height: 68vh; border: 1px solid var(--line);
-    border-radius: 12px; background: #fff;
-  }
-
   /* 手機（含小米 17T 直向／橫向）：以短邊判斷，不靠視窗寬度 */
   html.is-mobile {
     --safe-t: env(safe-area-inset-top, 0px);
@@ -2298,7 +2282,6 @@
     <button data-tab="items"><span class="tab-full">進度填寫</span><span class="tab-short">進度</span></button>
     <button data-tab="issues"><span class="tab-full">問題記錄</span><span class="tab-short">問題</span></button>
     <button data-tab="map"><span class="tab-full">總圖</span><span class="tab-short">總圖</span></button>
-    <button data-tab="sheets"><span class="tab-full">試算表</span><span class="tab-short">Sheets</span></button>
     <button data-tab="settings"><span class="tab-full">⚙ 設定</span><span class="tab-short">⚙設定</span></button>
   </nav>
 </header>
@@ -2310,7 +2293,6 @@
   <section id="items" class="hidden"></section>
   <section id="issues" class="hidden"></section>
   <section id="map" class="hidden"></section>
-  <section id="sheets" class="hidden"></section>
   <section id="settings" class="hidden"></section>
   <p class="foot" id="foot"></p>
 </main>
@@ -2423,7 +2405,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 140;
+const PAGE_BUILD = 141;
 const PAGE_DATE = "2026-12-10";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -7762,7 +7744,7 @@ function render() {
   updateFoot();
   renderProjectRail();
   updateRailCloud();
-  if (state.tab === "overview") state.tab = "items";
+  if (state.tab === "overview" || state.tab === "sheets") state.tab = "items";
   document.querySelectorAll("nav.tabs button").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.tab === state.tab);
     if (isProjectsOverview() && btn.dataset.tab !== "weekly") {
@@ -7771,15 +7753,14 @@ function render() {
     } else {
       btn.style.opacity = "";
       if (btn.dataset.tab !== "settings") btn.title = "";
-      if (btn.dataset.tab === "sheets") btn.title = "嵌入本專案 Google 試算表（進度雲端來源）";
     }
   });
-  ["weekly", "overview", "items", "issues", "map", "sheets", "settings"].forEach(id => {
+  ["weekly", "overview", "items", "issues", "map", "settings"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle("hidden", id !== state.tab);
   });
-  document.querySelector("main").classList.toggle("map-wide", state.tab === "map" || state.tab === "sheets");
-  const showKpi = state.tab !== "map" && state.tab !== "settings" && state.tab !== "sheets";
+  document.querySelector("main").classList.toggle("map-wide", state.tab === "map");
+  const showKpi = state.tab !== "map" && state.tab !== "settings";
   document.getElementById("kpis").classList.toggle("hidden", !showKpi);
   const topProgEl = document.getElementById("topStageProgress");
   if (topProgEl) topProgEl.classList.toggle("hidden", !showKpi || isProjectsOverview());
@@ -7804,7 +7785,6 @@ function render() {
         `${cloudBarHtml()}<p class="note">節點時程總覽（Start～Finish）。新增設備後可改用設備總圖。</p>${buildHierarchyProgressBlock({ editable: false })}`;
     }
   }
-  if (state.tab === "sheets") renderSheetsEmbed();
   if (state.tab === "settings") renderSettings();
   maybeShowMobileEntry();
 }
@@ -8139,41 +8119,6 @@ function saveIssueRecord() {
     if (state.tab === "issues") renderIssues();
     toast("背景上傳失敗：" + rec.uploadError);
   });
-}
-
-function renderSheetsEmbed() {
-  const host = document.getElementById("sheets");
-  if (!host) return;
-  if (isProjectsOverview()) {
-    host.innerHTML = `${cloudBarHtml()}<p class="note">請先選左側專案，再開啟該案試算表。</p>`;
-    return;
-  }
-  if (!isCloudLoggedIn() || !window.LineOneDrive) {
-    host.innerHTML = `${cloudBarHtml()}<p class="note">請先登入 Google，才能顯示雲端試算表。</p>`;
-    return;
-  }
-  const editUrl = (typeof LineOneDrive.spreadsheetEditUrl === "function" && LineOneDrive.spreadsheetEditUrl()) || "";
-  const embedUrl = (typeof LineOneDrive.spreadsheetEmbedUrl === "function" && LineOneDrive.spreadsheetEmbedUrl()) || "";
-  const sid = (typeof LineOneDrive.getSpreadsheetId === "function" && LineOneDrive.getSpreadsheetId()) || "";
-  if (embedUrl && sid) {
-    host.innerHTML = `${cloudBarHtml()}
-      <div class="sheets-embed-wrap">
-        <div class="sheets-embed-toolbar">
-          <span>雲端進度來源＝此試算表（與網頁 UI 同一本）</span>
-          <a href="${escapeAttr(editUrl)}" target="_blank" rel="noopener">在新分頁開啟</a>
-          <button type="button" class="btn-cloud" data-sheets-reload>重新載入嵌入</button>
-          <button type="button" class="btn-cloud" data-sheets-ensure>確認／建立試算表</button>
-        </div>
-        <p class="note">需已登入 Google 且對共用資料夾有權限。若內嵌空白，請用「在新分頁開啟」。在 Sheets 改清單後，請回網頁按雲端重新載入。</p>
-        <iframe class="sheets-embed-frame" title="專案試算表" src="${escapeAttr(embedUrl)}"></iframe>
-      </div>`;
-    return;
-  }
-  host.innerHTML = `${cloudBarHtml()}
-    <div class="sheets-embed-wrap">
-      <p class="note">尚未取得試算表 ID。首次儲存或按下方按鈕會建立「專案名_架線進度」。</p>
-      <button type="button" class="btn-cloud" data-sheets-ensure>建立／載入試算表</button>
-    </div>`;
 }
 
 function prepareSettingsData() {
@@ -10096,31 +10041,6 @@ document.body.addEventListener("click", ev => {
   if (ev.target.closest("[data-version-reload]")) { hardReloadForUpdate(); return; }
   if (ev.target.closest("[data-cloud-login]")) { cloudLogin(); return; }
   if (ev.target.closest("[data-cloud-pull]")) { cloudPull(); return; }
-  if (ev.target.closest("[data-sheets-reload]")) {
-    renderSheetsEmbed();
-    return;
-  }
-  if (ev.target.closest("[data-sheets-ensure]")) {
-    (async () => {
-      try {
-        if (!window.LineOneDrive || typeof LineOneDrive.ensureProjectSpreadsheetId !== "function") {
-          toast("同步元件未就緒");
-          return;
-        }
-        toast("確認試算表中…");
-        await LineOneDrive.ensureProjectSpreadsheetId();
-        // 若尚無內容，把目前 DATA 寫入一次
-        if (typeof LineOneDrive.uploadJson === "function" && typeof cloudPayload === "function") {
-          await LineOneDrive.uploadJson(cloudPayload());
-        }
-        toast("試算表已就緒");
-        renderSheetsEmbed();
-      } catch (e) {
-        toast("試算表失敗：" + ((e && e.message) || e));
-      }
-    })();
-    return;
-  }
   if (ev.target.closest("[data-cloud-push]")) { cloudPush(); return; }
   if (ev.target.closest("[data-cloud-logout]")) {
     stopCloudWatch();
