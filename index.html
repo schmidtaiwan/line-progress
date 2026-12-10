@@ -2421,8 +2421,8 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 138;
-const PAGE_DATE = "2026-12-09";
+const PAGE_BUILD = 139;
+const PAGE_DATE = "2026-12-10";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
 if (window.__INIT_GANTT_MODE) { state.ganttMode = window.__INIT_GANTT_MODE; delete window.__INIT_GANTT_MODE; }
@@ -3406,17 +3406,52 @@ async function reorderProjects(fromId, toId) {
   }
 }
 
+function projectListCacheKey() {
+  return "line_project_list_v1_" + accountScopeKey();
+}
+function readCachedProjectList() {
+  try {
+    const list = JSON.parse(localStorage.getItem(projectListCacheKey()) || "[]");
+    return Array.isArray(list) ? list.filter(p => p && p.name) : [];
+  } catch (e) { return []; }
+}
+function writeCachedProjectList(list) {
+  try { localStorage.setItem(projectListCacheKey(), JSON.stringify(list || [])); } catch (e) {}
+}
+function releaseLoginBoot() {
+  state.projectsLoading = false;
+  stopBootLoadUI();
+  renderProjectRail();
+  render();
+}
+function openRememberedProject(fromCloud) {
+  const remembered = readRememberedProjectId();
+  if (remembered === PROJECTS_OVERVIEW_ID) {
+    activateProjectsOverview({ fromCloud: false, skipConfirm: true });
+    return;
+  }
+  const cur = (state.projects || []).find(p => p.id === remembered) || (state.projects || [])[0];
+  if (!cur) return;
+  activateProject(cur, { skipConfirm: true, fromCloud: !!fromCloud });
+}
+
 async function ensureProjectsLoaded() {
   if (!window.LineOneDrive || !isCloudLoggedIn()) return;
   if (typeof LineOneDrive.loadProjectsIndex !== "function") return;
   if (state.projectsLoading) return;
-  const ownBoot = !state.bootLoading;
-  if (ownBoot) startBootLoadUI("載入資料中…");
+  if (!state.bootLoading) startBootLoadUI("載入資料中…");
   state.cloudAccount = accountScopeKey();
   state.projectsLoading = true;
   state.projectsError = "";
-  updateBootLoadPhase("載入專案清單…");
-  renderProjectRail();
+  const cached = readCachedProjectList();
+  if (cached.length) {
+    state.projects = cached;
+    openRememberedProject(false);
+    releaseLoginBoot();
+  } else {
+    updateBootLoadPhase("載入專案清單…");
+    renderProjectRail();
+  }
   try {
     // 專案清單來自「目前登入帳號」的 Drive：架線進度專案/projects_index.json
     let list = await LineOneDrive.loadProjectsIndex();
@@ -3427,33 +3462,32 @@ async function ensureProjectsLoaded() {
     const pruneKey = "line_prune_keep_vivo_r02_v1";
     let prunePending = false;
     try { prunePending = localStorage.getItem(pruneKey) !== "1"; } catch (e) { prunePending = true; }
+    state.projects = list || [];
+    state.projectsError = "";
+    writeCachedProjectList(state.projects);
+    if (!cached.length) {
+      openRememberedProject(false);
+      releaseLoginBoot();
+    } else {
+      renderProjectRail();
+    }
     if (prunePending && typeof LineOneDrive.pruneKeepVivoR02 === "function") {
-      updateBootLoadPhase("只保留 VIVO R02，刪除其他專案…");
-      try {
-        const result = await LineOneDrive.pruneKeepVivoR02();
+      LineOneDrive.pruneKeepVivoR02().then(function (result) {
         (result.dropped || []).forEach(p => {
           try { localStorage.removeItem(storeKeyForProject(p)); } catch (e2) {}
         });
-        list = result.kept || [];
+        state.projects = result.kept || [];
+        writeCachedProjectList(state.projects);
         try { localStorage.setItem(pruneKey, "1"); } catch (e3) {}
+        renderProjectRail();
         toast("已刪除其他專案，只保留 VIVO R02");
-      } catch (pruneErr) {
+      }).catch(function (pruneErr) {
         console.warn(pruneErr);
         toast(String((pruneErr && pruneErr.message) || pruneErr));
-      }
+      });
     }
-    state.projects = list || [];
-    state.projectsError = "";
-    // 清單一到手就先畫左側（不要等 activate／總覽雲端載完才顯示）
-    state.projectsLoading = false;
-    renderProjectRail();
-
     const remembered = readRememberedProjectId();
     if (remembered === PROJECTS_OVERVIEW_ID) {
-      // 先用本機快取畫出總覽（避免 Sheets／逐案遷移卡住登入畫面）
-      updateBootLoadPhase("載入專案總覽…");
-      await activateProjectsOverview({ fromCloud: false, skipConfirm: true });
-      // 背景再拉雲端，不擋 boot 結束
       Promise.resolve().then(async () => {
         try {
           const snaps = await loadOverviewSnapshots({ fromCloud: true });
@@ -3465,14 +3499,8 @@ async function ensureProjectsLoaded() {
       });
       return;
     }
-    let cur = state.projects.find(p => p.id === remembered) || state.projects[0];
-    if (!cur) {
-      updateBootLoadPhase("尚無專案");
-      return;
-    }
-    updateBootLoadPhase("載入專案「" + cur.name + "」…");
-    await activateProject(cur, { skipConfirm: true, fromCloud: true });
-    updateBootLoadPhase("載入完成");
+    const cur = (state.projects || []).find(p => p.id === remembered) || (state.projects || [])[0];
+    if (cur) activateProject(cur, { skipConfirm: true, fromCloud: true });
   } catch (e) {
     console.warn(e);
     state.projectsError = String((e && e.message) || e || "載入失敗");
@@ -3480,9 +3508,9 @@ async function ensureProjectsLoaded() {
     updateBootLoadPhase("載入失敗");
   } finally {
     state.projectsLoading = false;
-    if (ownBoot) stopBootLoadUI();
+    stopBootLoadUI();
     renderProjectRail();
-    if (ownBoot) render();
+    render();
   }
 }
 
