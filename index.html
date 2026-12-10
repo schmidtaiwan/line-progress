@@ -758,6 +758,8 @@
   }
   .items-stage-off { color: var(--muted); font-size: 12px; }
   .eq-issue-cell { min-width: 220px; width: 240px; vertical-align: top; background: #fff; }
+  .eq-issue-cell.is-collapsed { min-width: 112px; width: 128px; }
+  .eq-issue-toggle { margin-bottom: 6px; }
   .eq-issue-item { margin-top: 8px; }
   .eq-issue-when { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
   .eq-issue-cell textarea {
@@ -2421,7 +2423,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 139;
+const PAGE_BUILD = 140;
 const PAGE_DATE = "2026-12-10";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -3048,6 +3050,7 @@ function applyProjectPayload(saved) {
   DATA.issueRecords = Array.isArray(saved.issueRecords) ? clone(saved.issueRecords) : [];
   state.issueEq = "";
   state.issueText = "";
+  issueOpenEq = {};
   issueDraftFiles = [];
   stopIssueSpeech();
   if (saved.title) DATA.title = saved.title;
@@ -7532,7 +7535,16 @@ function persistIssueCloud() {
 }
 
 function issueMatrixCellHtml(eq, ei) {
+  const key = issueEqKey(eq);
   const list = issuesForEquipment(eq).slice().reverse();
+  const open = !!issueOpenEq[key];
+  const n = list.length;
+  if (!open) {
+    return `<td class="eq-issue-cell is-collapsed">
+      <button type="button" class="btn-photo eq-issue-toggle" data-issue-row-toggle="${escapeAttr(key)}">${n ? "▶ " + n + " 筆" : "▶ 尚無"}</button>
+      <button type="button" class="btn-photo" data-issue-row-add="${ei}">＋ 問題</button>
+    </td>`;
+  }
   const lines = list.map(rec => {
     const when = formatTaiwanDateTime(rec.at) || "";
     const photos = Array.isArray(rec.photos) ? rec.photos.length : 0;
@@ -7543,6 +7555,7 @@ function issueMatrixCellHtml(eq, ei) {
     </div>`;
   }).join("");
   return `<td class="eq-issue-cell">
+    <button type="button" class="btn-photo eq-issue-toggle" data-issue-row-toggle="${escapeAttr(key)}">▼ 收合</button>
     <button type="button" class="btn-photo" data-issue-row-add="${ei}">＋ 問題</button>
     ${lines || `<div class="note">尚無</div>`}
   </td>`;
@@ -7564,6 +7577,7 @@ function addIssueForEquipment(ei) {
     photos: []
   };
   ensureIssueRecords().push(rec);
+  issueOpenEq[issueEqKey(eq)] = true;
   state.issueFocusId = rec.id;
   saveLocal("");
   renderItems();
@@ -7841,6 +7855,7 @@ async function chooseMobileEntry(mode) {
 }
 
 let issueDraftFiles = [];
+let issueOpenEq = {};
 let issueCloudChain = Promise.resolve();
 
 function issueEqKey(eq) {
@@ -7873,6 +7888,51 @@ function issueRecordsForCloud() {
   });
 }
 
+function taiwanTodayKey() {
+  return (formatTaiwanDateTime(new Date()) || "").slice(0, 10);
+}
+
+function issueCardHtml(rec) {
+  const photos = Array.isArray(rec.photos) ? rec.photos : [];
+  const locals = Array.isArray(rec.localPhotos) ? rec.localPhotos : [];
+  let chips = "";
+  if (rec.uploading && locals.length) {
+    chips = locals.map(url => `<div class="photo-chip"><img class="thumb" alt="" src="${escapeAttr(url)}"></div>`).join("");
+  } else {
+    chips = photos.map(p => {
+      const href = (p && p.webViewLink) || (p && p.id ? ("https://drive.google.com/file/d/" + p.id + "/view") : "#");
+      const name = escapeHtml((p && p.name) || "照片");
+      return `<div class="photo-chip"><a href="${escapeAttr(href)}" target="_blank" rel="noopener">${name}</a></div>`;
+    }).join("");
+  }
+  const status = rec.uploading
+    ? `<p class="note">正在背景上傳到雲端…</p>`
+    : (rec.uploadError ? `<p class="note">雲端尚未寫入：${escapeHtml(rec.uploadError)}</p>` : "");
+  return `<article class="issue-card">
+    <div class="meta when">記錄時間 ${escapeHtml(formatTaiwanDateTime(rec.at) || rec.at || "")}</div>
+    <div class="eq">${escapeHtml(rec.eqLabel || "未指定設備")}</div>
+    <div class="text">${escapeHtml(rec.text || "")}</div>
+    ${chips ? `<div class="photo-gallery">${chips}</div>` : ""}
+    ${status}
+    <button type="button" class="btn-del" data-issue-del="${escapeAttr(rec.id)}">刪除</button>
+  </article>`;
+}
+
+function issueTodayHtml(eqKey) {
+  if (!eqKey) {
+    return `<h2 class="section-title">今日記錄</h2><p class="note">選一台設備後，顯示該設備今天的記錄。</p>`;
+  }
+  const eq = (DATA.equipment || []).find(e => issueEqKey(e) === eqKey) || null;
+  const label = eq ? issueEqLabel(eq) : eqKey;
+  const today = taiwanTodayKey();
+  const list = ensureIssueRecords().filter(function (r) {
+    return (r.eqKey || "") === eqKey && (formatTaiwanDateTime(r.at) || "").slice(0, 10) === today;
+  }).slice().reverse();
+  return `<h2 class="section-title">今日記錄 · ${escapeHtml(label)}</h2>
+    <p class="note">${escapeHtml(today)}　${list.length} 筆</p>
+    ${list.map(issueCardHtml).join("") || `<p class="note">這台設備今天還沒有記錄。</p>`}`;
+}
+
 function renderIssues() {
   const host = document.getElementById("issues");
   if (!host) return;
@@ -7884,31 +7944,7 @@ function renderIssues() {
     return `<option value="${escapeAttr(key)}"${sel}>${escapeHtml(issueEqLabel(eq))}</option>`;
   }).join("");
   const fileNote = issueDraftFiles.length ? ("已選 " + issueDraftFiles.length + " 張，送出後背景上傳") : "可拍照或從相簿選，送出後在背景上傳";
-  const cards = ensureIssueRecords().slice().reverse().map(rec => {
-    const photos = Array.isArray(rec.photos) ? rec.photos : [];
-    const locals = Array.isArray(rec.localPhotos) ? rec.localPhotos : [];
-    let chips = "";
-    if (rec.uploading && locals.length) {
-      chips = locals.map(url => `<div class="photo-chip"><img class="thumb" alt="" src="${escapeAttr(url)}"></div>`).join("");
-    } else {
-      chips = photos.map(p => {
-        const href = (p && p.webViewLink) || (p && p.id ? ("https://drive.google.com/file/d/" + p.id + "/view") : "#");
-        const name = escapeHtml((p && p.name) || "照片");
-        return `<div class="photo-chip"><a href="${escapeAttr(href)}" target="_blank" rel="noopener">${name}</a></div>`;
-      }).join("");
-    }
-    const status = rec.uploading
-      ? `<p class="note">正在背景上傳到雲端…</p>`
-      : (rec.uploadError ? `<p class="note">雲端尚未寫入：${escapeHtml(rec.uploadError)}</p>` : "");
-    return `<article class="issue-card">
-      <div class="meta when">記錄時間 ${escapeHtml(formatTaiwanDateTime(rec.at) || rec.at || "")}</div>
-      <div class="eq">${escapeHtml(rec.eqLabel || "未指定設備")}</div>
-      <div class="text">${escapeHtml(rec.text || "")}</div>
-      ${chips ? `<div class="photo-gallery">${chips}</div>` : ""}
-      ${status}
-      <button type="button" class="btn-del" data-issue-del="${escapeAttr(rec.id)}">刪除</button>
-    </article>`;
-  }).join("");
+  const cards = ensureIssueRecords().slice().reverse().map(issueCardHtml).join("");
   const phoneRecord = isMobileView();
   const projOpts = (state.projects || []).filter(p => p && p.id !== PROJECTS_OVERVIEW_ID).map(p => {
     const sel = state.project && state.project.id === p.id ? " selected" : "";
@@ -7944,6 +7980,7 @@ function renderIssues() {
       <p class="note">送出當下自動記錄時間（台灣時間），不用手填。</p>
       <button type="button" class="btn-save" data-issue-save>新增記錄</button>
     </form>
+    <div data-issue-today>${issueTodayHtml(state.issueEq || "")}</div>
     ${phoneRecord ? "" : `<h2 class="section-title">問題記錄 ${ensureIssueRecords().length ? "（" + ensureIssueRecords().length + "）" : ""}</h2>
     ${cards || `<p class="note">尚無問題記錄。</p>`}`}`;
 }
@@ -10131,6 +10168,13 @@ document.body.addEventListener("click", ev => {
     if (input) input.click();
     return;
   }
+  const issueRowToggle = ev.target.closest("[data-issue-row-toggle]");
+  if (issueRowToggle) {
+    const key = issueRowToggle.dataset.issueRowToggle || "";
+    issueOpenEq[key] = !issueOpenEq[key];
+    renderItems();
+    return;
+  }
   const issueRowAdd = ev.target.closest("[data-issue-row-add]");
   if (issueRowAdd) {
     addIssueForEquipment(Number(issueRowAdd.dataset.issueRowAdd));
@@ -11397,6 +11441,8 @@ document.body.addEventListener("change", ev => {
   }
   if (el.matches("[data-issue-eq]")) {
     state.issueEq = el.value || "";
+    const box = document.querySelector("[data-issue-today]");
+    if (box) box.innerHTML = issueTodayHtml(state.issueEq);
     return;
   }
   if (el.matches("[data-issue-row-text]")) {
