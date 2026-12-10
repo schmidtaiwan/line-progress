@@ -2598,19 +2598,32 @@
               return r;
             });
           }
-          return ensureProjectSpreadsheetId(activeProject).then(function (sid) {
-            return writePayloadToSheets(sid, payload).then(function () {
-              rememberSpreadsheetId(sid);
-              state.lastCloudAt = new Date().toISOString();
-              const backup = cfg.writeJsonBackup !== false
-                ? uploadJsonLegacy(payload).catch(function (e) {
-                    console.warn("JSON 備份寫入失敗", e);
-                  })
-                : Promise.resolve();
-              return persistSpreadsheetIdToIndex(activeProject).then(function () {
-                return backup.then(function () { return { spreadsheetId: sid }; });
+          // 新增記錄／儲存以 line_data.json 為準。整本試算表改背景寫，失敗不擋這次儲存。
+          const writeSheetsInBackground = function () {
+            ensureProjectSpreadsheetId(activeProject).then(function (sid) {
+              return writePayloadToSheets(sid, payload).then(function () {
+                rememberSpreadsheetId(sid);
+                if (activeProject) activeProject.spreadsheetId = sid;
+                return persistSpreadsheetIdToIndex(activeProject);
+              });
+            }).catch(function (e) {
+              console.warn("試算表背景寫入失敗", e);
+            });
+          };
+          if (cfg.writeJsonBackup === false) {
+            return ensureProjectSpreadsheetId(activeProject).then(function (sid) {
+              return writePayloadToSheets(sid, payload).then(function () {
+                rememberSpreadsheetId(sid);
+                state.lastCloudAt = new Date().toISOString();
+                persistSpreadsheetIdToIndex(activeProject);
+                return { spreadsheetId: sid };
               });
             });
+          }
+          return uploadJsonLegacy(payload).then(function (jsonRes) {
+            state.lastCloudAt = new Date().toISOString();
+            writeSheetsInBackground();
+            return jsonRes;
           });
         });
       })
