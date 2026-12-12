@@ -758,6 +758,7 @@
   }
   .items-stage-off { color: var(--muted); font-size: 12px; }
   .eq-issue-cell { min-width: 220px; width: 240px; vertical-align: top; background: #fff; }
+  .items-unassigned-row td { background: #f7f4ee; }
   .eq-issue-cell.is-collapsed { min-width: 112px; width: 128px; }
   .eq-issue-toggle { margin-bottom: 6px; }
   .eq-issue-item { margin-top: 8px; }
@@ -2405,8 +2406,8 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 142;
-const PAGE_DATE = "2026-12-10";
+const PAGE_BUILD = 143;
+const PAGE_DATE = "2026-12-12";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
 if (window.__INIT_GANTT_MODE) { state.ganttMode = window.__INIT_GANTT_MODE; delete window.__INIT_GANTT_MODE; }
@@ -7501,6 +7502,53 @@ function issuesForEquipment(eq) {
   return ensureIssueRecords().filter(r => r.eqKey === key);
 }
 
+function recordsWithoutEquipment() {
+  const keys = {};
+  (DATA.equipment || []).forEach(eq => {
+    const k = issueEqKey(eq);
+    if (k) keys[k] = true;
+  });
+  return ensureIssueRecords().filter(r => !r.eqKey || !keys[r.eqKey]);
+}
+
+function issueRecordLinesHtml(list) {
+  return list.map(rec => {
+    const when = formatTaiwanDateTime(rec.at) || "";
+    const photos = Array.isArray(rec.photos) ? rec.photos.length : 0;
+    const label = rec.eqLabel && rec.eqLabel !== "未指定設備" ? escapeHtml(rec.eqLabel) + "　" : "";
+    return `<div class="eq-issue-item">
+      <div class="eq-issue-when">${label}${escapeHtml(when)}${photos ? "　" + photos + " 張照片" : ""}</div>
+      <textarea data-issue-row-text="${escapeAttr(rec.id)}" rows="2">${escapeHtml(rec.text || "")}</textarea>
+      <button type="button" class="btn-del" data-issue-row-del="${escapeAttr(rec.id)}">刪除</button>
+    </div>`;
+  }).join("");
+}
+
+function unassignedIssueRowHtml(colN) {
+  const list = recordsWithoutEquipment().slice().reverse();
+  const key = "__none__";
+  const open = !!issueOpenEq[key];
+  const n = list.length;
+  const span = Math.max(1, colN - 4);
+  const cell = open
+    ? `<td class="eq-issue-cell">
+        <button type="button" class="btn-photo eq-issue-toggle" data-issue-row-toggle="${key}">▼ 收合</button>
+        <button type="button" class="btn-photo" data-issue-row-add-none>＋ 問題</button>
+        ${issueRecordLinesHtml(list) || `<div class="note">尚無</div>`}
+      </td>`
+    : `<td class="eq-issue-cell is-collapsed">
+        <button type="button" class="btn-photo eq-issue-toggle" data-issue-row-toggle="${key}">${n ? "▶ " + n + " 筆" : "▶ 尚無"}</button>
+        <button type="button" class="btn-photo" data-issue-row-add-none>＋ 問題</button>
+      </td>`;
+  return `<tr class="items-unassigned-row">
+    <td></td>
+    <td></td>
+    <td>不指定設備</td>
+    ${cell}
+    <td colspan="${span}"></td>
+  </tr>`;
+}
+
 function persistIssueCloud() {
   const projectId = state.project && state.project.id;
   issueCloudChain = issueCloudChain.then(function () {
@@ -7541,6 +7589,33 @@ function issueMatrixCellHtml(eq, ei) {
     <button type="button" class="btn-photo" data-issue-row-add="${ei}">＋ 問題</button>
     ${lines || `<div class="note">尚無</div>`}
   </td>`;
+}
+
+function addUnassignedIssue() {
+  if (!window.LineOneDrive || !isCloudLoggedIn()) {
+    toast("請先登入 Google");
+    return;
+  }
+  const rec = {
+    id: "iss_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    at: new Date().toISOString(),
+    eqKey: "",
+    eqLabel: "未指定設備",
+    text: "",
+    photos: []
+  };
+  ensureIssueRecords().push(rec);
+  issueOpenEq.__none__ = true;
+  state.issueFocusId = rec.id;
+  saveLocal("");
+  renderItems();
+  persistIssueCloud();
+  setTimeout(function () {
+    const ta = document.querySelector('[data-issue-row-text="' + rec.id + '"]');
+    if (ta) {
+      try { ta.focus(); } catch (e) {}
+    }
+  }, 30);
 }
 
 function addIssueForEquipment(ei) {
@@ -7591,7 +7666,7 @@ function renderItems() {
       <p class="note">沒有符合的設備；仍可在「總記錄」登記各階段重要／共同／會議事項。上方可直接維護製程段／階段／設備／時程。</p>
       <div class="scroll"><table class="ov-eq-table items-matrix">
         <thead><tr><th>項次</th><th>製程段</th><th>設備名稱</th><th>問題記錄</th>${stageHeadsEmpty}<th>整體</th><th>延誤數</th></tr></thead>
-        <tbody>${stageRecEmpty}<tr><td colspan="${colNEmpty}">沒有符合的設備</td></tr></tbody>
+        <tbody>${stageRecEmpty}${unassignedIssueRowHtml(colNEmpty)}<tr><td colspan="${colNEmpty}">沒有符合的設備</td></tr></tbody>
       </table></div>`;
     return;
   }
@@ -7649,7 +7724,7 @@ function renderItems() {
     <p class="note">上方可直接設定製程段／階段／設備／時程。設備名稱旁可看、改這一台的問題記錄。表頭下「總記錄」可展開各階段重要事項／共同事項／會議記錄。點各設備階段儲存格可展開細項；再點一次可收合。階段欄「未設定」可點進去補時程。</p>
     <div class="scroll"><table class="ov-eq-table items-matrix">
       <thead><tr><th>項次</th><th>製程段</th><th>設備名稱</th><th>問題記錄</th>${stageHeads}<th>整體</th><th>延誤數</th></tr></thead>
-      <tbody>${stageRecRows}${rows || `<tr><td colspan="${colN}">沒有符合的設備</td></tr>`}</tbody>
+      <tbody>${stageRecRows}${unassignedIssueRowHtml(colN)}${rows || `<tr><td colspan="${colN}">沒有符合的設備</td></tr>`}</tbody>
     </table></div>`;
   pinEqListScroll(scrollSave);
 }
@@ -10093,6 +10168,10 @@ document.body.addEventListener("click", ev => {
     const key = issueRowToggle.dataset.issueRowToggle || "";
     issueOpenEq[key] = !issueOpenEq[key];
     renderItems();
+    return;
+  }
+  if (ev.target.closest("[data-issue-row-add-none]")) {
+    addUnassignedIssue();
     return;
   }
   const issueRowAdd = ev.target.closest("[data-issue-row-add]");
