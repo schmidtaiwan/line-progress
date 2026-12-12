@@ -2406,7 +2406,7 @@ try {
 } catch (e) {}
 
 // 版次顯示：版次{流水號} ({日期})；每次改網頁請把 PAGE_BUILD +1，並更新 PAGE_DATE
-const PAGE_BUILD = 143;
+const PAGE_BUILD = 144;
 const PAGE_DATE = "2026-12-12";
 const APP_NAME = "專案管家";
 const PAGE_VERSION = PAGE_BUILD + " (" + PAGE_DATE + ")";
@@ -7644,6 +7644,7 @@ function renderItems() {
       ${toolbar(`<label><input type="checkbox" id="onlyHigh" ${state.onlyHigh ? "checked" : ""}> 只看高急迫</label>`)}
       <div class="section-head">
       <h2 class="section-title">工作項目清單（總表展開）</h2>
+      <button type="button" class="btn-cloud" data-export-issues-html>匯出問題記錄 HTML</button>
     </div>
     ${itemsInlineSettingsHtml()}
       <p class="note">沒有符合的設備；仍可在「總記錄」登記各階段重要／共同／會議事項。上方可直接維護製程段／階段／設備／時程。</p>
@@ -7702,6 +7703,7 @@ function renderItems() {
     ${toolbar(`<label><input type="checkbox" id="onlyHigh" ${state.onlyHigh ? "checked" : ""}> 只看高急迫</label>`)}
     <div class="section-head">
       <h2 class="section-title">工作項目清單（總表展開）</h2>
+      <button type="button" class="btn-cloud" data-export-issues-html>匯出問題記錄 HTML</button>
     </div>
     ${itemsInlineSettingsHtml()}
     <p class="note">上方可直接設定製程段／階段／設備／時程。設備名稱旁可看、改這一台的問題記錄。表頭下「總記錄」可展開各階段重要事項／共同事項／會議記錄。點各設備階段儲存格可展開細項；再點一次可收合。階段欄「未設定」可點進去補時程。</p>
@@ -9342,6 +9344,93 @@ function exportStamp() {
   return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "_" + p(d.getHours()) + p(d.getMinutes());
 }
 
+function blobToDataUrl(blob) {
+  return new Promise(function (resolve, reject) {
+    const fr = new FileReader();
+    fr.onload = function () { resolve(String(fr.result || "")); };
+    fr.onerror = function () { reject(fr.error || new Error("讀取照片失敗")); };
+    fr.readAsDataURL(blob);
+  });
+}
+
+async function issuePhotoSrc(photo) {
+  if (!photo) return "";
+  if (photo.id && window.LineOneDrive && typeof LineOneDrive.downloadFileBlob === "function") {
+    try {
+      const blob = await LineOneDrive.downloadFileBlob(photo.id);
+      if (blob) return await blobToDataUrl(blob);
+    } catch (e) {}
+  }
+  return "";
+}
+
+async function exportIssueRecordsHtml() {
+  const list = ensureIssueRecords().slice().reverse();
+  if (!list.length) {
+    toast("尚無問題記錄可匯出");
+    return;
+  }
+  toast("正在匯出問題記錄（含照片）…");
+  const rows = [];
+  for (const rec of list) {
+    const photos = Array.isArray(rec.photos) ? rec.photos.filter(p => p && (p.id || p.webViewLink)) : [];
+    const imgs = [];
+    for (const p of photos) {
+      const src = await issuePhotoSrc(p);
+      const name = escapeHtml((p && p.name) || "照片");
+      const href = (p && p.webViewLink) || (p && p.id ? ("https://drive.google.com/file/d/" + p.id + "/view") : "");
+      if (src) imgs.push(`<a href="${escapeAttr(href || src)}" target="_blank" rel="noopener"><img src="${src}" alt="${name}"></a>`);
+      else if (href) imgs.push(`<a href="${escapeAttr(href)}" target="_blank" rel="noopener">${name}</a>`);
+    }
+    const locals = Array.isArray(rec.localPhotos) ? rec.localPhotos : [];
+    for (const url of locals) {
+      try {
+        const res = await fetch(url);
+        const src = await blobToDataUrl(await res.blob());
+        if (src) imgs.push(`<img src="${src}" alt="照片">`);
+      } catch (e) {}
+    }
+    const eq = rec.eqLabel && rec.eqLabel !== "未指定設備" ? rec.eqLabel : "不指定設備";
+    rows.push(`<tr>
+      <td class="when">${escapeHtml(formatTaiwanDateTime(rec.at) || "")}</td>
+      <td>${escapeHtml(eq)}</td>
+      <td class="text">${escapeHtml(rec.text || "")}</td>
+      <td class="photos">${imgs.join("") || "—"}</td>
+    </tr>`);
+  }
+  const title = ((state.project && state.project.name) || DATA.title || APP_NAME) + "｜問題記錄";
+  const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+  body{font-family:"Microsoft JhengHei","Segoe UI",sans-serif;color:#16324a;margin:24px;background:#f4f7fb}
+  h1{font-size:22px;margin:0 0 6px}
+  .meta{color:#5c7386;margin-bottom:16px}
+  table{border-collapse:collapse;width:100%;background:#fff}
+  th,td{border:1px solid #d5e0ea;padding:8px 10px;vertical-align:top;text-align:left}
+  th{background:#1d4f91;color:#fff}
+  td.when{white-space:nowrap}
+  td.text{white-space:pre-wrap;min-width:180px}
+  td.photos img{display:block;max-width:220px;max-height:160px;margin:0 0 8px;border-radius:6px}
+</style></head><body>
+<h1>${escapeHtml(title)}</h1>
+<div class="meta">匯出時間 ${escapeHtml(formatTaiwanDateTime(new Date()) || "")}　｜　共 ${rows.length} 筆</div>
+<table>
+<thead><tr><th>時間</th><th>設備</th><th>問題</th><th>照片</th></tr></thead>
+<tbody>
+${rows.join("\n")}
+</tbody></table>
+</body></html>`;
+  const safeName = String((state.project && state.project.name) || "問題記錄").replace(/[\\/:*?"<>|]+/g, "_");
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = safeName + "_問題記錄_" + exportStamp() + ".html";
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  toast("已匯出問題記錄 HTML（" + rows.length + " 筆）");
+}
+
 function flattenExportRows() {
   const rows = [];
   (DATA.equipment || []).forEach(eq => {
@@ -10060,6 +10149,13 @@ document.body.addEventListener("click", ev => {
     toggleImportMenu(false);
     toggleExportMenu(false);
     openHistoryPicker();
+    return;
+  }
+  if (ev.target.closest("[data-export-issues-html]")) {
+    exportIssueRecordsHtml().catch(function (e) {
+      console.error(e);
+      toast("匯出問題記錄失敗：" + ((e && e.message) || e));
+    });
     return;
   }
   const exportLocal = ev.target.closest("[data-export-local]");
